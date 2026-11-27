@@ -20,6 +20,8 @@ use Drupal\commerce_product\Entity\ProductVariationType;
 use Drupal\commerce_product\Entity\ProductVariationTypeInterface;
 use Drupal\commerce_store\Entity\Store;
 use Drupal\commerce_store\Entity\StoreInterface;
+use Drupal\Core\Config\DatabaseStorage;
+use Drupal\Core\Config\Entity\ConfigEntityTypeInterface;
 use Drupal\Core\Url;
 use Drupal\user\Entity\Role;
 
@@ -215,13 +217,41 @@ trait PromiseFixturesTrait {
 
   /**
    * Loads a policy fresh from storage, failing the test if it is missing.
+   *
+   * A browser test saves through another process, and this process's config
+   * cache can stay stale: with APCu on the command line, the fast cache checks
+   * for newer writes only once per process. So the record is checked in the
+   * database, and this process's cached copies are dropped before loading.
    */
   protected function loadPolicy(string $id = 'acme'): PromisePolicyInterface {
+    $this->assertIsArray($this->policyRecord($id), "Policy $id exists.");
+    $name = $this->policyConfigName($id);
+    \Drupal::service('cache.config')->delete($name);
+    \Drupal::configFactory()->reset($name);
     $storage = \Drupal::entityTypeManager()->getStorage('commerce_delivery_promise_policy');
     $storage->resetCache([$id]);
     $policy = $storage->load($id);
-    assert($policy instanceof PromisePolicyInterface, "Policy $id exists.");
+    $this->assertInstanceOf(PromisePolicyInterface::class, $policy);
     return $policy;
+  }
+
+  /**
+   * Returns a policy's configuration name.
+   */
+  protected function policyConfigName(string $id): string {
+    $type = \Drupal::entityTypeManager()->getDefinition('commerce_delivery_promise_policy');
+    $this->assertInstanceOf(ConfigEntityTypeInterface::class, $type);
+    return $type->getConfigPrefix() . '.' . $id;
+  }
+
+  /**
+   * Reads a policy's stored configuration past every cache.
+   *
+   * @return array<string, mixed>|false
+   *   The stored configuration, or FALSE when there is none.
+   */
+  protected function policyRecord(string $id): array|false {
+    return (new DatabaseStorage(\Drupal::database(), 'config'))->read($this->policyConfigName($id));
   }
 
   /**
@@ -239,9 +269,7 @@ trait PromiseFixturesTrait {
    * Returns whether a policy exists, read fresh from storage.
    */
   protected function policyExists(string $id = 'acme'): bool {
-    $storage = \Drupal::entityTypeManager()->getStorage('commerce_delivery_promise_policy');
-    $storage->resetCache([$id]);
-    return $storage->load($id) !== NULL;
+    return $this->policyRecord($id) !== FALSE;
   }
 
   /**

@@ -27,8 +27,6 @@ final class PersonPaceTest extends DeliveryPromiseWebDriverTestBase {
    * Loads a policy as the web request saved it, not from this process's cache.
    */
   private function freshPolicy(string $id = 'acme'): PromisePolicyInterface {
-    \Drupal::entityTypeManager()->getStorage('commerce_delivery_promise_policy')->resetCache();
-    \Drupal::configFactory()->reset();
     return $this->loadPolicy($id);
   }
 

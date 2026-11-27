@@ -25,7 +25,9 @@ final class PolicyPreviewTest extends DeliveryPromiseWebDriverTestBase {
     $assert->pageTextContains('The preview appears when the settings above are complete and valid.');
 
     $page->fillField('Name', 'Acme warehouse');
-    $assert->waitForElementVisible('css', '.machine-name-value');
+    // Core fetches the machine name over AJAX as the name is typed; wait for
+    // the whole name's, not the first preview, which can be a partial one.
+    $this->assertTrue($this->getSession()->wait(10000, 'document.querySelector(".machine-name-value") && document.querySelector(".machine-name-value").textContent === "acme_warehouse"'));
     $page->selectFieldOption('Business calendar', 'acme');
     $page->fillField('Order cutoff', '14:00');
     $page->fillField('transit[min]', '2');
