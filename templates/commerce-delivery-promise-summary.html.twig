@@ -1,0 +1,46 @@
+{#
+/**
+ * @file
+ * Default theme implementation for the promise of a cart, order or shipment.
+ *
+ * Available variables:
+ * - attributes: HTML attributes for the wrapper.
+ * - title: An optional heading.
+ * - promise: The whole's live promise; empty when one of its parts has none.
+ * - parts: The parts, listed when their promises differ, each with:
+ *   - label: The shipment or item title.
+ *   - promise: Its live promise.
+ *   - unavailable: Whether it has no promise.
+ * - parts_title: "Delivery by shipment" or "Delivery by item".
+ * - incomplete: Whether the whole has no promise.
+ * - subject: order or shipment.
+ *
+ * @ingroup themeable
+ */
+#}
+<div{{ attributes.addClass('delivery-promise-summary') }}>
+  {% if title %}
+    <h2 class="delivery-promise-summary__title">{{ title }}</h2>
+  {% endif %}
+  {{ promise }}
+  {% if incomplete %}
+    <p class="delivery-promise-summary__incomplete">{{ 'A delivery date for everything together is not available yet.'|t }}</p>
+  {% endif %}
+  {% if parts %}
+    <details class="delivery-promise-summary__parts"{{ incomplete ? ' open' : '' }}>
+      <summary>{{ parts_title }}</summary>
+      <ul class="delivery-promise-summary__list">
+        {% for part in parts %}
+          <li class="delivery-promise-summary__part">
+            <span class="delivery-promise-summary__label">{{ part.label }}</span>
+            {% if part.unavailable %}
+              <p class="delivery-promise-summary__none">{{ 'No delivery estimate yet.'|t }}</p>
+            {% else %}
+              {{ part.promise }}
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+</div>

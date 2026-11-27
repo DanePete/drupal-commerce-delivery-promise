@@ -1,0 +1,15 @@
+countdown:
+  js:
+    js/delivery-promise.js: {}
+  css:
+    component:
+      css/delivery-promise.css: {}
+  dependencies:
+    - core/drupal
+    - core/drupal.announce
+    - core/once
+
+admin:
+  css:
+    theme:
+      css/delivery-promise.admin.css: {}

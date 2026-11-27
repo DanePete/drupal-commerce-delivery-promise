@@ -1,0 +1,50 @@
+parameters:
+  # Every hook is a #[Hook] method in src/Hook (install and uninstall stay in
+  # the .install file, as core requires), so core can skip scanning for
+  # procedural implementations.
+  commerce_delivery_promise.skip_procedural_hook_scan: true
+
+services:
+  _defaults:
+    autoconfigure: true
+    autowire: true
+
+  logger.channel.commerce_delivery_promise:
+    parent: logger.channel_base
+    arguments: ['commerce_delivery_promise']
+
+  commerce_delivery_promise.timeline_builder:
+    class: Drupal\commerce_delivery_promise\Engine\TimelineBuilder
+  Drupal\commerce_delivery_promise\Engine\TimelineBuilder: '@commerce_delivery_promise.timeline_builder'
+
+  commerce_delivery_promise.calculator:
+    class: Drupal\commerce_delivery_promise\DeliveryPromiseCalculator
+  Drupal\commerce_delivery_promise\DeliveryPromiseCalculatorInterface: '@commerce_delivery_promise.calculator'
+
+  commerce_delivery_promise.renderer:
+    class: Drupal\commerce_delivery_promise\Render\PromiseRenderer
+  Drupal\commerce_delivery_promise\Render\PromiseRenderer: '@commerce_delivery_promise.renderer'
+
+  commerce_delivery_promise.lazy_builders:
+    class: Drupal\commerce_delivery_promise\Render\LazyBuilders
+
+  commerce_delivery_promise.order_placement_subscriber:
+    class: Drupal\commerce_delivery_promise\EventSubscriber\OrderPlacementSubscriber
+
+  commerce_delivery_promise.page_cache_expiry_subscriber:
+    class: Drupal\commerce_delivery_promise\EventSubscriber\PageCacheExpirySubscriber
+
+  commerce_delivery_promise.policy_cache_subscriber:
+    class: Drupal\commerce_delivery_promise\EventSubscriber\PolicyCacheSubscriber
+
+  # Outside the page cache (priority 200), so cached pages are shortened too.
+  commerce_delivery_promise.shared_cache_lifetime:
+    class: Drupal\commerce_delivery_promise\StackMiddleware\SharedCacheLifetimeMiddleware
+    # The kernel it wraps is prepended to these arguments by core.
+    autowire: false
+    arguments: ['@datetime.time']
+    tags:
+      - { name: http_middleware, priority: 250 }
+
+# Commerce Stock and Commerce Shipping are optional; their subscribers are
+# registered by CommerceDeliveryPromiseServiceProvider only when installed.

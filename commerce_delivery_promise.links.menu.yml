@@ -1,0 +1,5 @@
+entity.commerce_delivery_promise_policy.collection:
+  title: 'Delivery promises'
+  description: 'Order cutoffs, handling, backorder and transit times that ship dates and delivery windows are promised from.'
+  parent: commerce.store_configuration
+  route_name: entity.commerce_delivery_promise_policy.collection

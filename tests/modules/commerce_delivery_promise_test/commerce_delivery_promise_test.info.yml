@@ -1,0 +1,7 @@
+name: 'Commerce Delivery Promise test'
+type: module
+description: 'Supports the Commerce Delivery Promise tests: a controllable clock and a made-up ERP with per-warehouse cutoffs.'
+package: Testing
+hidden: true
+dependencies:
+  - commerce_delivery_promise:commerce_delivery_promise

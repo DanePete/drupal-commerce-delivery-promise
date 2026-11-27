@@ -1,0 +1,17 @@
+services:
+  _defaults:
+    autowire: true
+    autoconfigure: true
+
+  # A clock tests can stop. It reads the key-value store directly because
+  # state and the cache backends themselves depend on the clock.
+  commerce_delivery_promise_test.time:
+    class: Drupal\commerce_delivery_promise_test\FrozenTime
+    decorates: datetime.time
+    arguments: ['@.inner', '@keyvalue']
+
+  commerce_delivery_promise_test.warehouse_subscriber:
+    class: Drupal\commerce_delivery_promise_test\EventSubscriber\WarehouseSubscriber
+
+  commerce_delivery_promise_test.cdn_headers_subscriber:
+    class: Drupal\commerce_delivery_promise_test\EventSubscriber\CdnHeadersSubscriber

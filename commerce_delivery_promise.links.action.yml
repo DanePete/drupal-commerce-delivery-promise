@@ -1,0 +1,5 @@
+entity.commerce_delivery_promise_policy.add_form:
+  title: 'Add delivery promise policy'
+  route_name: entity.commerce_delivery_promise_policy.add_form
+  appears_on:
+    - entity.commerce_delivery_promise_policy.collection

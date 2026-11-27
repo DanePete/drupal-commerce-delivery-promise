@@ -1,0 +1,189 @@
+commerce_delivery_promise.policy.*:
+  type: config_entity
+  label: 'Delivery promise policy'
+  mapping:
+    id:
+      type: machine_name
+      label: 'Machine name'
+      constraints:
+        Length:
+          max: 64
+    label:
+      type: required_label
+      label: 'Name'
+    weight:
+      type: weight
+      label: 'Weight'
+    stores:
+      type: sequence
+      label: 'Stores (none for every store)'
+      sequence:
+        type: uuid
+        label: 'Store UUID'
+      constraints:
+        CommerceDeliveryPromiseUniqueValues: []
+    variation_types:
+      type: sequence
+      label: 'Product variation types (none for every type)'
+      sequence:
+        type: string
+        label: 'Product variation type'
+        constraints:
+          ConfigExists:
+            prefix: commerce_product.commerce_product_variation_type.
+      constraints:
+        CommerceDeliveryPromiseUniqueValues: []
+    calendar:
+      type: string
+      label: 'Business calendar'
+      constraints:
+        NotBlank: []
+        ConfigExists:
+          prefix: business_calendar.business_calendar.
+    cutoff:
+      type: string
+      label: 'Order cutoff'
+      constraints:
+        NotBlank: []
+        Regex:
+          pattern: '/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/'
+          message: 'The cutoff must be a 24-hour time between 00:00 and 24:00, such as 14:00.'
+    clamp_to_closing:
+      type: boolean
+      label: 'Never later than the calendar closes'
+    handling_days:
+      type: integer
+      label: 'Handling time in business days'
+      constraints:
+        Range:
+          min: 0
+          max: 365
+    backorder_days:
+      type: integer
+      label: 'Default backorder lead time in business days'
+      nullable: true
+      constraints:
+        Range:
+          min: 0
+          max: 365
+    transit:
+      type: mapping
+      label: 'Default transit time'
+      mapping:
+        calendar:
+          type: string
+          label: 'Transit calendar (empty for the business calendar)'
+          nullable: true
+          constraints:
+            ConfigExists:
+              prefix: business_calendar.business_calendar.
+        min:
+          type: integer
+          label: 'Fewest business days in transit'
+          nullable: true
+          constraints:
+            Range:
+              min: 0
+              max: 365
+        max:
+          type: integer
+          label: 'Most business days in transit'
+          nullable: true
+          constraints:
+            Range:
+              min: 0
+              max: 365
+      constraints:
+        CommerceDeliveryPromiseTransitRange: []
+    shipping_methods:
+      type: sequence
+      label: 'Transit time by shipping method'
+      sequence:
+        type: mapping
+        label: 'Shipping method transit time'
+        mapping:
+          shipping_method:
+            type: uuid
+            label: 'Shipping method UUID'
+          calendar:
+            type: string
+            label: 'Transit calendar (empty for the default)'
+            nullable: true
+            constraints:
+              ConfigExists:
+                prefix: business_calendar.business_calendar.
+          min:
+            type: integer
+            label: 'Fewest business days in transit'
+            constraints:
+              Range:
+                min: 0
+                max: 365
+          max:
+            type: integer
+            label: 'Most business days in transit'
+            constraints:
+              Range:
+                min: 0
+                max: 365
+        constraints:
+          CommerceDeliveryPromiseTransitRange: []
+      constraints:
+        CommerceDeliveryPromiseUniqueValues:
+          key: shipping_method
+    display:
+      type: mapping
+      label: 'Display'
+      mapping:
+        countdown_hours:
+          type: integer
+          label: 'Show the countdown when the cutoff is this many hours away or less (0 never)'
+          constraints:
+            Range:
+              min: 0
+              max: 168
+        horizon_days:
+          type: integer
+          label: 'Days of upcoming cutoffs each page carries'
+          constraints:
+            Range:
+              min: 1
+              max: 60
+        date_format:
+          type: date_format
+          label: 'Date format'
+          constraints:
+            NotBlank: []
+        time_format:
+          type: date_format
+          label: 'Cutoff time format'
+          constraints:
+            NotBlank: []
+        stored_date_format:
+          type: date_format
+          label: 'Date format for placed orders'
+          constraints:
+            NotBlank: []
+        rate_estimates:
+          type: boolean
+          label: 'Show delivery estimates with shipping options'
+  constraints:
+    FullyValidatable: ~
+
+commerce_checkout.commerce_checkout_pane.commerce_delivery_promise:
+  type: commerce_checkout_pane_configuration
+  mapping:
+    breakdown:
+      type: boolean
+      label: 'List each shipment or item when their promises differ'
+
+field.formatter.settings.commerce_delivery_promise_stored:
+  type: mapping
+  label: 'Stored delivery promise formatter settings'
+  mapping:
+    date_format:
+      type: date_format
+      label: 'Date format'
+    breakdown:
+      type: boolean
+      label: 'List each shipment and item'

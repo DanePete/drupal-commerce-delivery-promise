@@ -1,0 +1,57 @@
+# Level 8 with phpstan-drupal and the deprecation rules (both loaded by
+# phpstan/extension-installer), with no baseline.
+parameters:
+  level: 8
+  paths:
+    - .
+  fileExtensions:
+    - php
+    - module
+    - inc
+    - install
+    - theme
+    - profile
+  reportUnmatchedIgnoredErrors: true
+  # Values typed only by PHPDoc (config arrays, form input) are checked at
+  # runtime anyway; do not report those checks as redundant.
+  treatPhpDocTypesAsCertain: false
+  ignoreErrors:
+    # new static() is a Drupal convention for create() factories.
+    - '#^Unsafe usage of new static#'
+    # Drupal 12 declares KernelTestBase::$container as ?ContainerBuilder,
+    # because register() fills it in before setUp(); it is never NULL while
+    # a test method runs. Drupal 11 leaves the property untyped, so this
+    # matches only on 12.
+    -
+      identifier: method.nonObject
+      message: '#^Cannot call method \w+\(\) on Drupal\\Core\\DependencyInjection\\ContainerBuilder\|null\.$#'
+      path: tests/src/Kernel/*
+      reportUnmatched: false
+    # Commerce Shipping and Commerce Stock are optional: the module reacts to
+    # them when installed, and their tests skip when they are not. Where
+    # they are not installed (Drupal 12 until they support it), their
+    # classes are unknown to the analysis, so the code written against them
+    # is reported; where they are, nothing is.
+    -
+      identifiers:
+        - class.notFound
+        - method.nonObject
+      message: '#Drupal\\commerce_(shipping|stock|stock_local)\\#'
+      paths:
+        - src/EventSubscriber/ShippingRatesSubscriber.php
+        - src/EventSubscriber/StockSubscriber.php
+        - tests/src/Kernel/ShippingIntegrationTest.php
+        - tests/src/Kernel/StockIntegrationTest.php
+      reportUnmatched: false
+    -
+      identifier: argument.type
+      message: '#Drupal\\commerce_shipping\\Entity\\ShippingMethodInterface given#'
+      path: tests/src/Kernel/ShippingIntegrationTest.php
+      reportUnmatched: false
+    -
+      identifier: method.notFound
+      message: '#^Call to an undefined method object::(calculateRates|receiveStock)\(\)\.$#'
+      paths:
+        - tests/src/Kernel/ShippingIntegrationTest.php
+        - tests/src/Kernel/StockIntegrationTest.php
+      reportUnmatched: false

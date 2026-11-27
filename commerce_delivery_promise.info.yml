@@ -1,0 +1,12 @@
+name: 'Commerce Delivery Promise'
+type: module
+description: 'Order cutoffs, ship dates and delivery windows for Drupal Commerce, such as "Order within 2 hours 14 minutes to ship today", correct on cached pages and stored on each order.'
+package: Commerce (contrib)
+core_version_requirement: ^11.3 || ^12
+configure: entity.commerce_delivery_promise_policy.collection
+dependencies:
+  - business_calendar:business_calendar
+  - commerce:commerce
+  - commerce:commerce_order
+  - commerce:commerce_product
+  - commerce:commerce_store

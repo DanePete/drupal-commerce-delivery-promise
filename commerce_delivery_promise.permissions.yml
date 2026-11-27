@@ -1,0 +1,5 @@
+administer commerce delivery promise:
+  title: 'Administer delivery promises'
+  # What every customer is promised, and so what the store is held to.
+  restrict access: true
+  description: 'Create, edit and delete delivery promise policies: cutoffs, handling, backorder and transit times. What customers are promised changes at once.'

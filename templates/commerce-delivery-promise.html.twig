@@ -1,0 +1,36 @@
+{#
+/**
+ * @file
+ * Default theme implementation for a live delivery promise.
+ *
+ * The server renders a sentence that stays true however long the page is
+ * cached ("Order by 14:00 CET on Mon 30 Nov to ship the same day"). The
+ * countdown script reads the deadlines in the wrapper's
+ * data-delivery-promise attribute and rewrites the elements marked
+ * data-delivery-promise-ship and data-delivery-promise-arrival, and shows or
+ * hides the one marked data-delivery-promise-backorder. Keep those
+ * attributes on whatever elements an override uses.
+ *
+ * Available variables:
+ * - attributes: HTML attributes for the wrapper, with the deadlines.
+ * - ship_text: When the order ships.
+ * - arrival_text: When it arrives; empty when no transit time is known.
+ * - backordered: Whether a backordered item decides the promise.
+ * - label: What the promise is for, such as a product or shipment title. The
+ *   default template does not print it; a theme that lists many promises can.
+ * - subject: purchasable, order_item, shipment or order.
+ *
+ * @ingroup themeable
+ */
+#}
+<div{{ attributes.addClass('delivery-promise', subject ? 'delivery-promise--' ~ subject|clean_class) }}>
+  <p class="delivery-promise__ship" data-delivery-promise-ship>{{ ship_text }}</p>
+  <p class="delivery-promise__arrival" data-delivery-promise-arrival{{ arrival_text ? '' : ' hidden' }}>{{ arrival_text }}</p>
+  <p class="delivery-promise__backorder" data-delivery-promise-backorder{{ backordered ? '' : ' hidden' }}>
+    {%- if subject == 'purchasable' or subject == 'order_item' -%}
+      {{ 'On backorder.'|t }}
+    {%- else -%}
+      {{ 'Includes an item on backorder.'|t }}
+    {%- endif -%}
+  </p>
+</div>

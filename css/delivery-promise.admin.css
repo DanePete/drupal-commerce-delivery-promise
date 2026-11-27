@@ -1,0 +1,27 @@
+/**
+ * @file
+ * The policy form's preview and shipping method table.
+ */
+.delivery-promise-preview__table {
+  margin-block-start: 0.5em;
+}
+.delivery-promise-transit input[type="number"] {
+  max-inline-size: 6em;
+}
+.delivery-promise-preview__note {
+  margin-block: 0.5em 0;
+}
+.delivery-promise-scroll {
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+.delivery-promise-scroll:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+/* Long fields shrink to a narrow screen whatever the admin theme. */
+.delivery-promise-policy-form input:not([type="checkbox"], [type="radio"]),
+.delivery-promise-policy-form select {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+}

@@ -1,0 +1,41 @@
+{
+    "name": "drupal/commerce_delivery_promise",
+    "type": "drupal-module",
+    "description": "Order cutoffs, ship dates and delivery windows for Drupal Commerce, correct on cached pages and stored on each order.",
+    "keywords": [
+        "Drupal",
+        "Commerce",
+        "delivery date",
+        "shipping estimate",
+        "order cutoff",
+        "business days"
+    ],
+    "license": "GPL-2.0-or-later",
+    "homepage": "https://www.drupal.org/project/commerce_delivery_promise",
+    "authors": [
+        {
+            "name": "Dane Petersen",
+            "homepage": "https://www.drupal.org/u/deadnorth",
+            "role": "Maintainer"
+        }
+    ],
+    "support": {
+        "issues": "https://www.drupal.org/project/issues/commerce_delivery_promise",
+        "source": "https://git.drupalcode.org/project/commerce_delivery_promise"
+    },
+    "require": {
+        "php": ">=8.3",
+        "drupal/business_calendar": "^1.0",
+        "drupal/commerce": "^3.3 || ^4",
+        "drupal/core": "^11.3 || ^12"
+    },
+    "require-dev": {
+        "drupal/commerce_shipping": "^3.0",
+        "drupal/commerce_stock": "^3.0"
+    },
+    "suggest": {
+        "drupal/commerce_shipping": "Uses each shipping method's transit days, promises per shipment and shows estimates next to shipping options.",
+        "drupal/commerce_stock": "Gives backordered items their backorder lead time.",
+        "drush/drush": "Provides the delivery-promise:* commands for explaining and auditing promises."
+    }
+}

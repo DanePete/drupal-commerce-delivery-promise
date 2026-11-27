@@ -1,0 +1,76 @@
+<?php
+
+/**
+ * @file
+ * Install and uninstall functions for Commerce Delivery Promise.
+ *
+ * Core requires hook_uninstall() to stay procedural, in this file.
+ */
+
+declare(strict_types=1);
+
+use Drupal\commerce_delivery_promise\Plugin\Commerce\EntityTrait\LeadTime;
+use Drupal\commerce_product\Entity\ProductVariationTypeInterface;
+use Drupal\Core\Config\Entity\ConfigEntityInterface;
+
+/**
+ * Implements hook_uninstall().
+ *
+ * Core removes the policies, the order's stored promise field and its table.
+ * What it cannot know about is removed here: the lead time trait and its
+ * fields on product variation types (Commerce leaves a removed trait's ID
+ * on the type, which would break the type's form), the display components
+ * of the extra fields, and the checkout pane's settings.
+ */
+function commerce_delivery_promise_uninstall(bool $is_syncing): void {
+  if ($is_syncing) {
+    // A configuration import removes all of this as configuration.
+    return;
+  }
+  $entity_type_manager = \Drupal::entityTypeManager();
+
+  /** @var \Drupal\commerce\EntityTraitManagerInterface $trait_manager */
+  $trait_manager = \Drupal::service('plugin.manager.commerce_entity_trait');
+  $trait_id = LeadTime::ID;
+  $trait = new LeadTime([], $trait_id, [
+    'id' => $trait_id,
+    'provider' => 'commerce_delivery_promise',
+  ]);
+  foreach ($entity_type_manager->getStorage('commerce_product_variation_type')->loadMultiple() as $type) {
+    if (!$type instanceof ProductVariationTypeInterface || !in_array($trait_id, $type->getTraits(), TRUE)) {
+      continue;
+    }
+    $trait_manager->uninstallTrait($trait, 'commerce_product_variation', (string) $type->id());
+    $type->setTraits(array_values(array_diff($type->getTraits(), [$trait_id])));
+    $type->save();
+  }
+
+  foreach (['commerce_product_variation', 'commerce_shipment'] as $entity_type_id) {
+    if (!$entity_type_manager->hasDefinition($entity_type_id)) {
+      continue;
+    }
+    $displays = $entity_type_manager->getStorage('entity_view_display')->loadByProperties(['targetEntityType' => $entity_type_id]);
+    foreach ($displays as $display) {
+      assert($display instanceof ConfigEntityInterface);
+      $content = (array) $display->get('content');
+      $hidden = (array) $display->get('hidden');
+      if (isset($content['delivery_promise']) || isset($hidden['delivery_promise'])) {
+        // removeComponent() would only move it to the hidden list.
+        unset($content['delivery_promise'], $hidden['delivery_promise']);
+        $display->set('content', $content)->set('hidden', $hidden)->save();
+      }
+    }
+  }
+
+  if ($entity_type_manager->hasDefinition('commerce_checkout_flow')) {
+    foreach ($entity_type_manager->getStorage('commerce_checkout_flow')->loadMultiple() as $flow) {
+      assert($flow instanceof ConfigEntityInterface);
+      $configuration = $flow->get('configuration');
+      if (is_array($configuration) && isset($configuration['panes']['commerce_delivery_promise'])) {
+        unset($configuration['panes']['commerce_delivery_promise']);
+        $flow->set('configuration', $configuration);
+        $flow->save();
+      }
+    }
+  }
+}

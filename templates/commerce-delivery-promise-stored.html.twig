@@ -1,0 +1,37 @@
+{#
+/**
+ * @file
+ * Default theme implementation for a promise stored on a placed order.
+ *
+ * Available variables:
+ * - attributes: HTML attributes for the wrapper.
+ * - label: An optional label, such as a shipment or item title.
+ * - ship_text: The promised ship date, as a sentence.
+ * - arrival_text: The promised delivery window, or empty.
+ * - backordered: Whether a backordered item decided the promise.
+ * - scope: order, shipment or order_item.
+ * - parts: Stored promises of the order's shipments or items, each with
+ *   label and promise, when the formatter lists them.
+ *
+ * @ingroup themeable
+ */
+#}
+<div{{ attributes.addClass('delivery-promise', 'delivery-promise--stored', scope ? 'delivery-promise--' ~ scope|clean_class) }}>
+  {% if label %}
+    <p class="delivery-promise__label">{{ label }}</p>
+  {% endif %}
+  <p class="delivery-promise__ship">{{ ship_text }}</p>
+  {% if arrival_text %}
+    <p class="delivery-promise__arrival">{{ arrival_text }}</p>
+  {% endif %}
+  {% if backordered %}
+    <p class="delivery-promise__backorder">{{ 'Included an item on backorder.'|t }}</p>
+  {% endif %}
+  {% if parts %}
+    <ul class="delivery-promise__parts">
+      {% for part in parts %}
+        <li>{{ part.promise }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</div>
