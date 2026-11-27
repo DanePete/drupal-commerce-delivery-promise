@@ -14,6 +14,10 @@
 .delivery-promise-scroll {
   overflow-x: auto;
   max-inline-size: 100%;
+  /* A scrolling box clips vertically too; admin themes pull their own table
+     wrappers up a little (Drupal's default admin theme by 8px), which would
+     cut off the table's caption. */
+  padding-block-start: 0.5rem;
 }
 .delivery-promise-scroll:focus-visible {
   outline: 2px solid currentColor;
