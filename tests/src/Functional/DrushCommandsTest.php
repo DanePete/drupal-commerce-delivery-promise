@@ -69,6 +69,10 @@ final class DrushCommandsTest extends DeliveryPromiseBrowserTestBase {
     $late = $this->placeOrder('ACME-CAP', '2026-11-30 10:00');
     $overdue = $this->placeOrder('ACME-MUG', '2026-11-30 10:00');
     $this->placeOrder('ACME-HAT', '2026-12-02 09:00');
+    // A canceled order will never ship, so it is not overdue.
+    $canceled = $this->placeOrder('ACME-SOCK', '2026-11-30 10:00');
+    $canceled->getState()->applyTransitionById('cancel');
+    $canceled->save();
 
     $this->drush('delivery-promise:order', [(string) $late->id()], ['format' => 'json']);
     $rows = json_decode($this->getOutput(), TRUE);
@@ -106,6 +110,40 @@ final class DrushCommandsTest extends DeliveryPromiseBrowserTestBase {
     // The column counts calendar days, and says so.
     $this->drush('delivery-promise:audit', [], ['from' => '2026-11-01', 'to' => '2026-12-31']);
     $this->assertStringContainsString('Calendar days late', $this->getOutput());
+  }
+
+  /**
+   * An order completed by being placed has no record of when it shipped.
+   *
+   * Commerce's default workflow goes from draft straight to completed, so the
+   * completed time is the placed time and says nothing about shipping.
+   */
+  public function testAuditWithoutShippingRecord(): void {
+    $this->createPolicy();
+    $order = $this->placeOrder('ACME-CAP', '2026-11-30 10:00');
+    $this->assertSame('completed', $order->getState()->getId());
+
+    $this->freeze('2026-12-04 16:00');
+    $this->drush('delivery-promise:audit', [], [
+      'from' => '2026-11-01',
+      'to' => '2026-12-31',
+      'all' => NULL,
+      'format' => 'json',
+    ]);
+    $rows = json_decode($this->getOutput(), TRUE);
+    $this->assertSame([
+      [
+        'order' => (string) $order->getOrderNumber(),
+        'scope' => 'order',
+        'promised' => '2026-11-30',
+        'shipped' => '',
+        'outcome' => 'no shipping record',
+        'days' => '',
+      ],
+    ], $rows);
+    $error = $this->getErrorOutput();
+    $this->assertStringContainsString('0 on time, 0 early, 0 late, 0 overdue, 0 not due yet, 1 without a shipping record.', $error);
+    $this->assertStringContainsString('1 order cannot be audited: its order workflow completes it when it is placed', $error);
   }
 
 }

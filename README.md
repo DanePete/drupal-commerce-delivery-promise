@@ -54,9 +54,6 @@ Calendars come from the [Business Calendar](https://www.drupal.org/project/busin
 module, so any country's holidays work: it ships checked presets for the
 United States, England and Wales, and Canada, and rules to build any other.
 
-The module is developed with AI assistance and reviewed and tested by the
-maintainer.
-
 
 ## Requirements
 
@@ -174,7 +171,11 @@ what an order was promised. `audit` compares promised ship dates with when
 shipments actually shipped (or orders were completed) and lists the late and
 overdue ones, counting calendar days (a Friday promise shipped on Monday is
 three days late); add `--all` for every order and `--format=json` for
-scripts.
+scripts. Canceled orders and shipments are left out. Commerce's *Default*
+order workflow completes an order the moment it is placed, so its completed
+time says nothing about shipping: without Commerce Shipping, those orders are
+listed as having no shipping record. Use the *Fulfillment* workflow, or
+Commerce Shipping, to audit them.
 
 The status report warns when no policy is enabled, a store has no policy, a
 calendar cannot be used, a calendar is kept in another time zone than the

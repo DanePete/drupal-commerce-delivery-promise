@@ -166,7 +166,9 @@ final class DeliveryPromiseCommands extends DrushCommands {
    *
    * With Commerce Shipping each shipment's shipped time is compared with its
    * stored promise; otherwise an order's completed time with the order's.
-   * Dates are compared in the store's time zone.
+   * Dates are compared in the store's time zone. Canceled orders and
+   * shipments never ship, so they are left out. An order whose workflow
+   * completes it when it is placed has no record of when it shipped.
    *
    * @param array<string, mixed> $options
    *   The command options.
@@ -190,7 +192,7 @@ final class DeliveryPromiseCommands extends DrushCommands {
     $from = $this->date($options['from'] ?? NULL) ?? $today->addDays(-30);
     $to = $this->date($options['to'] ?? NULL) ?? $today;
     $storage = $this->entityTypeManager->getStorage('commerce_order');
-    $totals = ['on_time' => 0, 'early' => 0, 'late' => 0, 'overdue' => 0, 'pending' => 0];
+    $totals = array_fill_keys(['on_time', 'early', 'late', 'overdue', 'pending', 'unrecorded'], 0);
     $rows = [];
     $last_id = 0;
     do {
@@ -200,7 +202,7 @@ final class DeliveryPromiseCommands extends DrushCommands {
         ->condition('order_id', $last_id, '>')
         ->condition('placed', $from->atMinutes(new \DateTimeZone('UTC'))->getTimestamp() - 86400, '>=')
         ->condition('placed', $to->atMinutes(new \DateTimeZone('UTC'), 1440)->getTimestamp() + 86400, '<')
-        ->condition('state', 'draft', '<>')
+        ->condition('state', ['draft', 'canceled'], 'NOT IN')
         ->sort('order_id')
         ->range(0, self::AUDIT_CHUNK)
         ->execute();
@@ -218,7 +220,7 @@ final class DeliveryPromiseCommands extends DrushCommands {
       $storage->resetCache($ids);
     } while (count($ids) === self::AUDIT_CHUNK);
 
-    $this->logger()?->notice(dt('@from to @to: @on_time on time, @early early, @late late, @overdue overdue, @pending not due yet.', [
+    $counts = [
       '@from' => $from->toString(),
       '@to' => $to->toString(),
       '@on_time' => $totals['on_time'],
@@ -226,7 +228,18 @@ final class DeliveryPromiseCommands extends DrushCommands {
       '@late' => $totals['late'],
       '@overdue' => $totals['overdue'],
       '@pending' => $totals['pending'],
-    ]));
+      '@unrecorded' => $totals['unrecorded'],
+    ];
+    $this->logger()?->notice($totals['unrecorded'] > 0
+      ? dt('@from to @to: @on_time on time, @early early, @late late, @overdue overdue, @pending not due yet, @unrecorded without a shipping record.', $counts)
+      : dt('@from to @to: @on_time on time, @early early, @late late, @overdue overdue, @pending not due yet.', $counts));
+    if ($totals['unrecorded'] > 0) {
+      $this->logger()?->warning(dt('@count cannot be audited: @its order workflow completes @it when @it is placed, so nothing records when @it shipped. Use a workflow with a fulfillment step, such as Commerce\'s "Fulfillment", or Commerce Shipping.', [
+        '@count' => $totals['unrecorded'] === 1 ? dt('1 order') : dt('@n orders', ['@n' => $totals['unrecorded']]),
+        '@its' => $totals['unrecorded'] === 1 ? dt('its') : dt('their'),
+        '@it' => $totals['unrecorded'] === 1 ? dt('it') : dt('they'),
+      ]));
+    }
     return new RowsOfFields($rows);
   }
 
@@ -250,6 +263,9 @@ final class DeliveryPromiseCommands extends DrushCommands {
     $rows = [];
     $shipments = $order->hasField('shipments') ? $order->get('shipments')->referencedEntities() : [];
     foreach ($shipments as $shipment) {
+      if (is_object($shipment) && method_exists($shipment, 'getState') && $shipment->getState()->getId() === 'canceled') {
+        continue;
+      }
       $promise = StoredPromises::forShipment($order, (int) $shipment->id()) ?? StoredPromises::forOrder($order);
       if ($promise === NULL) {
         continue;
@@ -259,12 +275,45 @@ final class DeliveryPromiseCommands extends DrushCommands {
     }
     if ($shipments === []) {
       $promise = StoredPromises::forOrder($order);
-      if ($promise !== NULL) {
+      if ($promise !== NULL && $this->completesAtPlacement($order)) {
+        $rows[] = $this->unrecordedRow($order, $promise);
+      }
+      elseif ($promise !== NULL) {
         $completed = $order->getState()->getId() === 'completed' ? $order->getCompletedTime() : NULL;
         $rows[] = $this->auditRow($order, DeliveryPromiseItem::SCOPE_ORDER, $promise, $completed, $timezone, $today);
       }
     }
     return $rows;
+  }
+
+  /**
+   * Whether placing an order takes it straight to completed.
+   *
+   * Commerce's Default workflow does, so the completed time is the placed
+   * time and says nothing about when the order shipped.
+   */
+  protected function completesAtPlacement(OrderInterface $order): bool {
+    $workflow = $order->getState()->getWorkflow();
+    $place = $workflow ? $workflow->getTransition('place') : NULL;
+    return $place !== NULL && $place->getToState()->getId() === 'completed';
+  }
+
+  /**
+   * A row for a promise that nothing can be compared with.
+   *
+   * @return array<string, string>
+   *   The row, with an outcome key.
+   */
+  protected function unrecordedRow(OrderInterface $order, DeliveryPromiseItem $promise): array {
+    return [
+      'order' => (string) ($order->getOrderNumber() ?? $order->id()),
+      'scope' => DeliveryPromiseItem::SCOPE_ORDER,
+      'promised' => $promise->getShipDate()?->toString() ?? '',
+      'shipped' => '',
+      'outcome' => dt('no shipping record'),
+      'days' => '',
+      'key' => 'unrecorded',
+    ];
   }
 
   /**
