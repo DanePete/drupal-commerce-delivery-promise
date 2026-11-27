@@ -97,7 +97,7 @@ class StoredPromiseFormatter extends FormatterBase {
     $elements['date_format'] = [
       '#type' => 'textfield',
       '#title' => $this->t('Date format'),
-      '#description' => $this->t("A PHP date format, such as <code>D j M Y</code>. Leave empty to use the store's delivery promise policy's date format with the year added."),
+      '#description' => $this->t("A PHP date format, such as <code>D j M Y</code>. Leave empty to use the date format for placed orders of the store's delivery promise policy (<code>D j M Y</code> when the store has none)."),
       '#default_value' => $this->getSetting('date_format'),
       '#size' => 20,
       '#maxlength' => 64,

@@ -42,9 +42,9 @@ product, an order item, a cart, a shipment and an order, and shows them:
 - on product pages, with a countdown to the cutoff;
 - on the cart page, for the whole cart and, when they differ, each item;
 - in checkout, per shipment, and next to each shipping option;
-- on placed orders, shipments and order receipts, from what was stored when
-  the order was placed, so later changes never rewrite what a customer was
-  told;
+- on placed orders and shipments, from what was stored when the order was
+  placed, so later changes never rewrite what a customer was told, and in
+  order receipts through a template variable and tokens (see *Usage*);
 - in tokens for emails and the checkout completion message.
 
 The countdown stays right on pages served from any cache, including
@@ -110,6 +110,8 @@ for more.
    - **Display**: when the countdown shows, how many days of cutoffs each
      page carries, and the date and time formats (translatable), including
      the format of dates on placed orders, which should carry the year.
+     With Commerce Shipping, whether checkout shows the delivery estimate
+     under each shipping option.
    - **Preview**: what a customer would be promised at any date and time,
      with the settings as entered, before saving.
 4. For made-to-order or backordered items, tick *Delivery lead time* among
@@ -151,7 +153,9 @@ is read.
 
 Use them in the order type's receipt subject, in the checkout *Completion
 message* pane, or in any module that sends mail with tokens. The receipt
-template also receives a `delivery_promise` variable:
+template also receives a `delivery_promise` variable. Commerce's own receipt
+template shows it per shipment when Commerce Shipping is installed; without
+Commerce Shipping, print it in your theme's receipt template:
 
 ```twig
 {{ delivery_promise }}
@@ -205,8 +209,9 @@ if ($result->hasPromise()) {
 }
 else {
   $result->getReason();        // no_policy, excluded, backorder_unknown,
-                               // calendar_error, incomplete, empty, or a
-                               // subscriber's reason.
+                               // calendar_error, incomplete, empty,
+                               // subscriber_error (a subscriber threw),
+                               // or a subscriber's own reason.
 }
 ```
 
@@ -317,7 +322,8 @@ and the parts that have one are listed instead.
   lifetime from `Cache-Control`, which sites that purge by cache tag often
   set to a year, so `SharedCacheLifetimeMiddleware` (outside the page cache,
   so it sees cached pages too) lowers `max-age`, `s-maxage` and
-  `Surrogate-Control` (also `CDN-Cache-Control`) to what is left until that
+  `Surrogate-Control` (also `CDN-Cache-Control` and
+  `Cloudflare-CDN-Cache-Control`) to what is left until that
   last deadline, never raising a shorter one. The pages that carry promises
   are the only ones touched, marked by an `X-Delivery-Promise-Expires`
   header. Until then the cached page is served and the script keeps it
@@ -403,7 +409,8 @@ page cache lets the page go when its last deadline passes.
 
 **A CDN or reverse proxy serves old pages.** The module shortens
 `Cache-Control` (`max-age`, `s-maxage`), `Surrogate-Control` and
-`CDN-Cache-Control` on pages that carry promises to what is left of the
+`CDN-Cache-Control` and `Cloudflare-CDN-Cache-Control` on pages that carry
+promises to what is left of the
 policy's horizon (14 days by default), however long the site or its CDN
 module set them. A page without a promise keeps its lifetime. If an edge
 still serves an old page, check that its integration does not set its own
