@@ -7,7 +7,6 @@ namespace Drupal\Tests\commerce_delivery_promise\Kernel;
 use Drupal\commerce_delivery_promise\EventSubscriber\ShippingRatesSubscriber;
 use Drupal\commerce_delivery_promise\Hook\DeliveryPromiseHooks;
 use Drupal\commerce_delivery_promise\StoredPromises;
-use Drupal\commerce_delivery_promise_test\FrozenTime;
 use Drupal\commerce_order\Entity\Order;
 use Drupal\commerce_order\Entity\OrderInterface;
 use Drupal\commerce_price\Price;
@@ -168,7 +167,7 @@ final class ShippingIntegrationTest extends ShippingPromiseKernelTestBase {
    * Each shipping option in checkout carries its own estimate.
    */
   public function testRateEstimates(): void {
-    FrozenTime::set($this->container->get('keyvalue'), $this->at('2026-11-30 10:00')->getTimestamp());
+    $this->freezeClock($this->at('2026-11-30 10:00')->getTimestamp());
     $order = $this->createShippedCart([[$this->ground, 'ACME-TEE']]);
     $shipment = $order->get('shipments')->entity;
     $this->assertInstanceOf(ShipmentInterface::class, $shipment);
@@ -198,7 +197,7 @@ final class ShippingIntegrationTest extends ShippingPromiseKernelTestBase {
    */
   public function testStoredShipmentPromise(): void {
     $order = $this->createShippedCart([[$this->express, 'ACME-TEE'], [$this->ground, 'ACME-BOOT']]);
-    FrozenTime::set($this->container->get('keyvalue'), $this->at('2026-11-30 10:00')->getTimestamp());
+    $this->freezeClock($this->at('2026-11-30 10:00')->getTimestamp());
     $order->getState()->applyTransitionById('place');
     $order->save();
     $order = Order::load($order->id());
@@ -249,7 +248,7 @@ final class ShippingIntegrationTest extends ShippingPromiseKernelTestBase {
     $ground->save();
     $order->set('shipments', [$express, $ground])->save();
 
-    FrozenTime::set($this->container->get('keyvalue'), $this->at('2026-11-30 10:00')->getTimestamp());
+    $this->freezeClock($this->at('2026-11-30 10:00')->getTimestamp());
     $order->getState()->applyTransitionById('place');
     $order->save();
     $order = Order::load($order->id());

@@ -101,6 +101,14 @@ final class OrderPromiseTest extends DeliveryPromiseKernelTestBase {
     $result = $this->calculator()->forOrder($this->createCart($this->store, [[$tee, '1'], [$gift, '1']]), $this->at('2026-11-30 10:00'));
     $this->assertSame('Mon 2026-11-30 14:00 > ship 2026-11-30, arrive 2026-12-02/2026-12-04', $this->describe($result, 1)[0]);
 
+    // Two lines promised alike and one left out: there is nothing to list
+    // line by line.
+    $cap = $this->createVariation('ACME-CAP', [$this->store]);
+    $alike = $this->calculator()->forOrder($this->createCart($this->store, [[$tee, '1'], [$cap, '1'], [$gift, '1']]), $this->at('2026-11-30 10:00'));
+    $this->assertFalse($alike->partsDiffer());
+    $summary = $this->container->get('commerce_delivery_promise.renderer')->buildSummary($alike);
+    $this->assertSame([], $summary['#parts']);
+
     $only_gift = $this->calculator()->forOrder($this->createCart($this->store, [[$gift, '1']]), $this->at('2026-11-30 10:00'));
     $this->assertSame(PromiseResult::REASON_EMPTY, $only_gift->getReason());
   }

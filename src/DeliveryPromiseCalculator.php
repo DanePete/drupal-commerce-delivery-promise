@@ -300,9 +300,20 @@ class DeliveryPromiseCalculator implements DeliveryPromiseCalculatorInterface {
       }
     }
 
-    $inputs = $policy->createInputs($this->storeTimezone($context->store), $shipping_method_uuid);
-    if ($entity instanceof FieldableEntityInterface) {
-      $this->applyLeadTimes($inputs, $entity);
+    try {
+      $inputs = $policy->createInputs($this->storeTimezone($context->store), $shipping_method_uuid);
+      if ($entity instanceof FieldableEntityInterface) {
+        $this->applyLeadTimes($inputs, $entity);
+      }
+    }
+    catch (\InvalidArgumentException $e) {
+      // Values saved without validation, such as a cutoff of "2pm" from a
+      // deploy or a lead time of 5000 days from an import, must not take
+      // every product page with them.
+      $this->logSettingsProblem($policy, $e);
+      $result = new PromiseResult($subject, NULL, PromiseResult::REASON_SETTINGS, $policy, label: $label);
+      $result->addCacheableDependency($cacheability);
+      return $result;
     }
     $event = new PromiseInputsEvent($inputs, $context, $policy);
     try {
@@ -447,6 +458,21 @@ class DeliveryPromiseCalculator implements DeliveryPromiseCalculatorInterface {
     $this->logger->warning('No delivery promise could be calculated with business calendar %calendar (transit calendar %transit): @message', [
       '%calendar' => $inputs->getCalendarId(),
       '%transit' => $inputs->getEffectiveTransitCalendarId(),
+      '@message' => $e->getMessage(),
+    ]);
+  }
+
+  /**
+   * Logs settings that are out of range once per request.
+   */
+  protected function logSettingsProblem(PromisePolicyInterface $policy, \Throwable $e): void {
+    $key = 'settings|' . $policy->id() . '|' . $e->getMessage();
+    if (isset($this->logged[$key])) {
+      return;
+    }
+    $this->logged[$key] = TRUE;
+    $this->logger->warning('A delivery promise was withheld because a setting of policy %policy or a lead time is out of range: @message', [
+      '%policy' => (string) $policy->id(),
       '@message' => $e->getMessage(),
     ]);
   }

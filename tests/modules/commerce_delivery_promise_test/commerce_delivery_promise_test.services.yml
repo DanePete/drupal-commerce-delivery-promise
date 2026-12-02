@@ -10,6 +10,16 @@ services:
     decorates: datetime.time
     arguments: ['@.inner', '@keyvalue']
 
+  # Outside the page cache, so that the caches that read the request's own
+  # REQUEST_TIME agree with the stopped clock.
+  commerce_delivery_promise_test.frozen_request_time:
+    class: Drupal\commerce_delivery_promise_test\StackMiddleware\FrozenRequestTimeMiddleware
+    # The kernel it wraps is prepended to these arguments by core.
+    autowire: false
+    arguments: ['@keyvalue']
+    tags:
+      - { name: http_middleware, priority: 500 }
+
   commerce_delivery_promise_test.warehouse_subscriber:
     class: Drupal\commerce_delivery_promise_test\EventSubscriber\WarehouseSubscriber
 

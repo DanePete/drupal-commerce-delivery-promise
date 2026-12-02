@@ -7,7 +7,6 @@ namespace Drupal\Tests\commerce_delivery_promise\Kernel;
 use Drupal\commerce\PurchasableEntityInterface;
 use Drupal\commerce_delivery_promise\EventSubscriber\StockSubscriber;
 use Drupal\commerce_delivery_promise\StoredPromises;
-use Drupal\commerce_delivery_promise_test\FrozenTime;
 use Drupal\commerce_order\Entity\Order;
 use Drupal\commerce_stock_local\Entity\StockLocation;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -109,7 +108,7 @@ final class StockIntegrationTest extends DeliveryPromiseKernelTestBase {
     $tee = $this->createVariation('ACME-TEE', [$this->store]);
     $this->receive($tee, 1);
     $order = $this->createCart($this->store, [[$tee, '1']]);
-    FrozenTime::set($this->container->get('keyvalue'), $this->at('2026-11-30 10:00')->getTimestamp());
+    $this->freezeClock($this->at('2026-11-30 10:00')->getTimestamp());
     $order->getState()->applyTransitionById('place');
     $order->save();
     $order = Order::load($order->id());

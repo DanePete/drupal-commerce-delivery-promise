@@ -211,6 +211,8 @@ else {
   $result->getReason();        // no_policy, excluded, backorder_unknown,
                                // calendar_error, incomplete, empty,
                                // subscriber_error (a subscriber threw),
+                               // invalid_settings (a policy setting or
+                               // lead time saved out of range),
                                // or a subscriber's own reason.
 }
 ```
@@ -280,7 +282,8 @@ zone (or the one a subscriber gives the line):
   time when backordered, in business days after it is received, counted the
   `WORKDAY()` way (0 ships the same day).
 - It arrives the fewest to the most transit business days after it ships,
-  counted on the transit calendar.
+  counted on the transit calendar. No days in transit means the first day
+  carriers deliver on or after the ship day, never a day they do not.
 - A backordered item without a backorder time gets no promise, rather than
   a wrong one.
 

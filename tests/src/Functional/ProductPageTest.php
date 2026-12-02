@@ -8,6 +8,7 @@ use Drupal\commerce_delivery_promise\EventSubscriber\PageCacheExpirySubscriber;
 use Drupal\commerce_delivery_promise\Hook\DeliveryPromiseHooks;
 use Drupal\commerce_delivery_promise\Render\LazyBuilders;
 use Drupal\commerce_delivery_promise_test\EventSubscriber\CdnHeadersSubscriber;
+use Drupal\commerce_delivery_promise_test\EventSubscriber\WarehouseSubscriber;
 use Drupal\Component\Serialization\Json;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -175,6 +176,30 @@ final class ProductPageTest extends DeliveryPromiseBrowserTestBase {
     $this->drupalGet($url);
     $this->assertSession()->responseHeaderEquals('X-Drupal-Dynamic-Cache', 'HIT');
     $this->assertSession()->elementTextEquals('css', '[data-delivery-promise-ship]', 'Order by 14:00 CST on Tue 1 Dec to ship the same day.');
+  }
+
+  /**
+   * A promise withheld for a moment is not left off cached pages for good.
+   *
+   * A subscriber that fails, as an ERP client does while the ERP is down,
+   * withholds the promise for a minute. The internal page cache ignores
+   * max-age, so the page has to say when it expires.
+   */
+  public function testWithheldBriefly(): void {
+    $this->createPolicy();
+    $url = $this->createVariation('ACME-TEE', [$this->store])->getProduct()?->toUrl();
+    $this->assertNotNull($url);
+    \Drupal::state()->set(WarehouseSubscriber::STATE, ['fail' => TRUE]);
+    $this->drupalGet($url);
+    $this->assertSession()->statusCodeEquals(200);
+    $this->assertSession()->elementNotExists('css', '[data-delivery-promise]');
+
+    // The ERP is back; a minute later the page is built again.
+    \Drupal::state()->set(WarehouseSubscriber::STATE, []);
+    $this->freeze('2026-11-30 10:01:01');
+    $this->drupalGet($url);
+    $this->assertSession()->responseHeaderEquals('X-Drupal-Cache', 'MISS');
+    $this->assertSession()->elementTextEquals('css', '[data-delivery-promise-ship]', 'Order by 14:00 CST on Mon 30 Nov to ship the same day.');
   }
 
   /**

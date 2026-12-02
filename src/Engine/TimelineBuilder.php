@@ -22,7 +22,8 @@ use Drupal\commerce_delivery_promise\Model\PromiseTimeline;
  *   (handling, plus the item's lead time, plus its backorder time when
  *   backordered), counted the WORKDAY() way, so 0 ships that same day.
  * - It arrives the fewest to the most transit business days after it ships,
- *   counted on the transit calendar.
+ *   counted on the transit calendar; no days in transit is the first day
+ *   carriers deliver on or after the ship day.
  *
  * Each business day's cutoff is a deadline, so the timeline holds one
  * segment per business day from the start until the horizon, and always at
@@ -135,10 +136,24 @@ final class TimelineBuilder {
     $max = $inputs->getTransitMax();
     if ($min !== NULL && $max !== NULL) {
       $transit = $inputs->getEffectiveTransitCalendarId();
-      $earliest = $this->calculator->addBusinessDays($transit, $ship, $min);
-      $latest = $this->calculator->addBusinessDays($transit, $ship, $max);
+      $earliest = $this->arrival($transit, $ship, $min);
+      $latest = $this->arrival($transit, $ship, $max);
     }
     return new PromiseSegment($deadline, $received, $ship, $earliest, $latest, $inputs->isBackordered());
+  }
+
+  /**
+   * Returns the day a parcel arrives after some business days in transit.
+   *
+   * Counted the WORKDAY() way, except that no days in transit means the
+   * first day carriers deliver on or after the ship day: a warehouse that
+   * ships on a Saturday, or on a day only the carriers have off, cannot
+   * have the parcel delivered that day.
+   */
+  protected function arrival(string $calendar, CalendarDate $ship, int $days): CalendarDate {
+    return $days === 0
+      ? $this->calculator->nextBusinessDay($calendar, $ship, TRUE)
+      : $this->calculator->addBusinessDays($calendar, $ship, $days);
   }
 
 }

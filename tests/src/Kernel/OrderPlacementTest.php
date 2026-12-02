@@ -8,7 +8,6 @@ use Drupal\commerce_delivery_promise\EventSubscriber\OrderPlacementSubscriber;
 use Drupal\commerce_delivery_promise\Plugin\Field\FieldType\DeliveryPromiseItem;
 use Drupal\commerce_delivery_promise\StoredPromises;
 use Drupal\commerce_delivery_promise_test\EventSubscriber\WarehouseSubscriber;
-use Drupal\commerce_delivery_promise_test\FrozenTime;
 use Drupal\commerce_order\Entity\Order;
 use Drupal\commerce_order\Entity\OrderInterface;
 use Drupal\Tests\commerce_delivery_promise\Traits\CollectingLogger;
@@ -56,7 +55,7 @@ final class OrderPlacementTest extends DeliveryPromiseKernelTestBase {
    * Places an order at a frozen time and reloads it.
    */
   private function place(OrderInterface $order, string $at): OrderInterface {
-    FrozenTime::set($this->container->get('keyvalue'), $this->at($at)->getTimestamp());
+    $this->freezeClock($this->at($at)->getTimestamp());
     $order->getState()->applyTransitionById('place');
     $order->save();
     $this->container->get('entity_type.manager')->getStorage('commerce_order')->resetCache();
@@ -114,7 +113,7 @@ final class OrderPlacementTest extends DeliveryPromiseKernelTestBase {
     $policy = $this->loadPolicy();
     $policy->set('cutoff', '09:00')->set('handling_days', 5);
     $policy->set('transit', ['calendar' => NULL, 'min' => 9, 'max' => 9])->save();
-    FrozenTime::set($this->container->get('keyvalue'), $this->at('2026-12-01 10:00')->getTimestamp());
+    $this->freezeClock($this->at('2026-12-01 10:00')->getTimestamp());
 
     // Saved again, transitioned, even sent back to draft and placed again.
     $order->save();

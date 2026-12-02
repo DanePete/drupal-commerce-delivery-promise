@@ -7,6 +7,8 @@ namespace Drupal\Tests\commerce_delivery_promise\Kernel;
 use Drupal\commerce_delivery_promise\DeliveryPromiseCalculatorInterface;
 use Drupal\commerce_delivery_promise\Model\PromiseResult;
 use Drupal\commerce_delivery_promise\Model\PromiseSegment;
+use Drupal\commerce_delivery_promise_test\FrozenTime;
+use Drupal\Core\Cache\Cache;
 use Drupal\Tests\commerce_delivery_promise\Traits\PromiseFixturesTrait;
 use Drupal\Tests\commerce_order\Kernel\OrderKernelTestBase;
 
@@ -63,6 +65,23 @@ abstract class DeliveryPromiseKernelTestBase extends OrderKernelTestBase {
       }
     }
     $this->enableModules($modules);
+  }
+
+  /**
+   * Stops the site's clock at a Unix timestamp.
+   *
+   * Needs the commerce_delivery_promise_test module. The tests are written
+   * for dates around the end of November 2026, so the clock may move back
+   * from the real time. A cache item invalidated before then expired a
+   * second before the real time, which is after the stopped clock, and
+   * would count as valid again; every cache is emptied so that none does.
+   */
+  protected function freezeClock(int $timestamp): void {
+    FrozenTime::set($this->container->get('keyvalue'), $timestamp);
+    foreach (Cache::getBins() as $bin) {
+      $bin->deleteAll();
+    }
+    $this->container->get('entity.memory_cache')->deleteAll();
   }
 
   /**

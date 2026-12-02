@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Drupal\Tests\commerce_delivery_promise\Kernel;
 
 use Drupal\commerce_delivery_promise\Hook\TokenHooks;
-use Drupal\commerce_delivery_promise_test\FrozenTime;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -37,7 +36,7 @@ final class TokensTest extends DeliveryPromiseKernelTestBase {
     // A cart has no stored promise yet.
     $this->assertSame('Ships: .', $token->replace('Ships: [commerce_order:delivery-ship-date].', ['commerce_order' => $cart]));
 
-    FrozenTime::set($this->container->get('keyvalue'), $this->at('2026-11-30 15:00')->getTimestamp());
+    $this->freezeClock($this->at('2026-11-30 15:00')->getTimestamp());
     $cart->getState()->applyTransitionById('place');
     $cart->save();
     $data = ['commerce_order' => $cart];

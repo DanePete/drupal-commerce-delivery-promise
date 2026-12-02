@@ -6,15 +6,18 @@ namespace Drupal\Tests\commerce_delivery_promise\Kernel;
 
 use Drupal\commerce_delivery_promise\Render\PromiseRenderer;
 use Drupal\commerce_delivery_promise_test\EventSubscriber\WarehouseSubscriber;
-use Drupal\commerce_delivery_promise_test\FrozenTime;
 use Drupal\Component\Serialization\Json;
 use Drupal\Core\Cache\CacheableMetadata;
 use Drupal\Core\Render\BubbleableMetadata;
+use Drupal\Core\Render\HtmlResponse;
 use Drupal\language\ConfigurableLanguageManagerInterface;
 use Drupal\language\Entity\ConfigurableLanguage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Event\ResponseEvent;
+use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 /**
  * Tests what a promise renders: the cache-safe sentence and the deadlines.
@@ -49,7 +52,7 @@ final class RenderingTest extends DeliveryPromiseKernelTestBase {
     $this->installConfig(['language', 'locale']);
     $this->createPolicy();
     $this->assertSame(self::MONDAY, $this->at('2026-11-30 10:00')->getTimestamp());
-    FrozenTime::set($this->container->get('keyvalue'), self::MONDAY);
+    $this->freezeClock(self::MONDAY);
   }
 
   /**
@@ -64,8 +67,9 @@ final class RenderingTest extends DeliveryPromiseKernelTestBase {
     $this->assertSame('Order by 14:00 CST on Mon 30 Nov to ship the same day.', (string) $build['#ship_text']);
     $this->assertSame('Arrives Wed 2 Dec – Fri 4 Dec.', (string) $build['#arrival_text']);
     $this->assertFalse($build['#backordered']);
-    // The render and dynamic page caches keep it until the cutoff.
-    $this->assertSame(4 * 3600, $build['#cache']['max-age']);
+    // The render and dynamic page caches keep it until the cutoff: through
+    // 13:59:59, as cache backends keep an item through its last second.
+    $this->assertSame(4 * 3600 - 1, $build['#cache']['max-age']);
     $this->assertContains('config:commerce_delivery_promise.policy.acme', $build['#cache']['tags']);
 
     $payload = Json::decode($build['#attributes']['data-delivery-promise']);
@@ -81,7 +85,8 @@ final class RenderingTest extends DeliveryPromiseKernelTestBase {
     $this->assertSame('Arrives Wed 2 Dec – Fri 4 Dec.', $payload['arrival'][0]);
     $this->assertSame('Arrives Thu 3 Dec – Mon 7 Dec.', $payload['arrival'][1]);
     // The page cache expires the page when the last deadline passes.
-    $this->assertSame([$payload['segments'][10][0]], $build['#attached']['drupalSettings']['commerceDeliveryPromise']['expires']);
+    $last = $payload['segments'][10][0];
+    $this->assertSame(['t' . $last => $last], $build['#attached']['drupalSettings']['commerceDeliveryPromise']['expires']);
     $this->assertSame(['commerce_delivery_promise/countdown'], $build['#attached']['library']);
 
     $html = (string) $this->container->get('renderer')->renderInIsolation($build);
@@ -102,7 +107,7 @@ final class RenderingTest extends DeliveryPromiseKernelTestBase {
 
     $build = $renderer->build($result);
     $this->assertArrayNotHasKey('fresh', Json::decode($build['#attributes']['data-delivery-promise']));
-    $this->assertSame(4 * 3600, $build['#cache']['max-age']);
+    $this->assertSame(4 * 3600 - 1, $build['#cache']['max-age']);
 
     $build = $renderer->build($result, '', TRUE);
     $payload = Json::decode($build['#attributes']['data-delivery-promise']);
@@ -128,14 +133,14 @@ final class RenderingTest extends DeliveryPromiseKernelTestBase {
     $renderer = $this->container->get('commerce_delivery_promise.renderer');
     // Calculated for Monday, rendered on Tuesday at noon.
     $result = $this->calculator()->forPurchasable($variation, $this->store, '1', $this->at('2026-11-30 10:00'));
-    FrozenTime::set($this->container->get('keyvalue'), self::MONDAY + 26 * 3600);
+    $this->freezeClock(self::MONDAY + 26 * 3600);
     $build = $renderer->build($result);
     $this->assertSame('Order by 14:00 CST on Tue 1 Dec to ship the same day.', (string) $build['#ship_text']);
-    $this->assertSame(2 * 3600, $build['#cache']['max-age']);
+    $this->assertSame(2 * 3600 - 1, $build['#cache']['max-age']);
     $this->assertCount(10, Json::decode($build['#attributes']['data-delivery-promise'])['segments']);
 
     // Rendered after every deadline it knows: nothing, and not cached.
-    FrozenTime::set($this->container->get('keyvalue'), self::MONDAY + 60 * 86400);
+    $this->freezeClock(self::MONDAY + 60 * 86400);
     $build = $renderer->build($result);
     $this->assertArrayNotHasKey('#theme', $build);
     $this->assertSame(0, $build['#cache']['max-age']);
@@ -197,11 +202,43 @@ final class RenderingTest extends DeliveryPromiseKernelTestBase {
     ]);
     $variation = $this->createVariation('NW-MUG', [$cairo]);
     $thursday = $this->at('2026-04-23 20:00', 'Africa/Cairo');
-    FrozenTime::set($this->container->get('keyvalue'), $thursday->getTimestamp());
+    $this->freezeClock($thursday->getTimestamp());
     $result = $this->calculator()->forPurchasable($variation, $cairo, '1', $thursday);
     $this->assertSame('2026-04-23T22:00:00+00:00', $result->getTimeline()?->current()->deadline->setTimezone(new \DateTimeZone('UTC'))->format('c'));
     $build = $this->container->get('commerce_delivery_promise.renderer')->build($result);
     $this->assertSame('Order by the end of Thu 23 Apr to ship the same day.', (string) $build['#ship_text']);
+  }
+
+  /**
+   * A page with several promises expires when the first of them runs out.
+   *
+   * The lamp ships from a warehouse closed for most of December, so its
+   * promise knows one deadline, today's; the tee's knows two weeks of them.
+   * Kept past the lamp's deadline, the cached page would show the lamp with
+   * no promise at all, whichever order the two are rendered in.
+   */
+  public function testPageWithSeveralPromises(): void {
+    $north = $this->createCalendar('northwind', 'America/Chicago');
+    for ($day = 1; $day <= 20; $day++) {
+      $this->addDay($north, sprintf('2026-12-%02d', $day));
+    }
+    \Drupal::state()->set(WarehouseSubscriber::STATE, [
+      'warehouses' => ['NW-' => ['calendar' => 'northwind']],
+    ]);
+    $renderer = $this->container->get('commerce_delivery_promise.renderer');
+    $lamp = $renderer->build($this->calculator()->forPurchasable($this->createVariation('NW-LAMP', [$this->store]), $this->store));
+    $tee = $renderer->build($this->calculator()->forPurchasable($this->createVariation('ACME-TEE', [$this->store]), $this->store));
+    $this->assertCount(1, Json::decode($lamp['#attributes']['data-delivery-promise'])['segments']);
+
+    foreach ([[$lamp, $tee], [$tee, $lamp]] as $children) {
+      $page = ['first' => $children[0], 'second' => $children[1]];
+      $this->container->get('renderer')->renderInIsolation($page);
+      $response = new HtmlResponse();
+      $response->setAttachments($page['#attached']);
+      $event = new ResponseEvent($this->container->get('http_kernel'), Request::create('/product/1'), HttpKernelInterface::MAIN_REQUEST, $response);
+      $this->container->get('commerce_delivery_promise.page_cache_expiry_subscriber')->onResponse($event);
+      $this->assertSame(self::MONDAY + 4 * 3600, $response->getExpires()?->getTimestamp());
+    }
   }
 
   /**
@@ -219,9 +256,9 @@ final class RenderingTest extends DeliveryPromiseKernelTestBase {
       [$this->createVariation('NW-LAMP', [$this->store]), '1'],
     ]);
     $summary = $this->container->get('commerce_delivery_promise.renderer')->buildSummary($this->calculator()->forOrder($cart));
-    $this->assertSame(6 * 3600, $summary['#promise']['#cache']['max-age']);
+    $this->assertSame(6 * 3600 - 1, $summary['#promise']['#cache']['max-age']);
     $this->assertCount(2, $summary['#parts']);
-    $this->assertSame(4 * 3600, $summary['#cache']['max-age']);
+    $this->assertSame(4 * 3600 - 1, $summary['#cache']['max-age']);
   }
 
   /**

@@ -9,7 +9,6 @@ use Drupal\commerce_delivery_promise\Plugin\Commerce\CheckoutPane\DeliveryPromis
 use Drupal\commerce_delivery_promise\Plugin\Field\FieldFormatter\StoredPromiseFormatter;
 use Drupal\commerce_delivery_promise\StoredPromises;
 use Drupal\commerce_delivery_promise_test\EventSubscriber\WarehouseSubscriber;
-use Drupal\commerce_delivery_promise_test\FrozenTime;
 use Drupal\commerce_order\Entity\Order;
 use Drupal\commerce_order\Entity\OrderInterface;
 use Drupal\Core\Form\FormState;
@@ -48,7 +47,7 @@ final class DisplayTest extends DeliveryPromiseKernelTestBase {
     \Drupal::state()->set(WarehouseSubscriber::STATE, [
       'warehouses' => ['NW-' => ['calendar' => 'northwind', 'cutoff' => '12:00']],
     ]);
-    FrozenTime::set($this->container->get('keyvalue'), $this->at('2026-11-30 13:00')->getTimestamp());
+    $this->freezeClock($this->at('2026-11-30 13:00')->getTimestamp());
   }
 
   /**

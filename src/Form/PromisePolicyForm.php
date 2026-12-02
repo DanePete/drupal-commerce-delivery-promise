@@ -648,6 +648,7 @@ class PromisePolicyForm extends EntityForm {
         'excluded' => $this->t('This policy does not promise products of this type.'),
         'subscriber_error' => $this->t('A custom event subscriber failed; see the recent log messages.'),
         'calendar_error' => $this->t('The business calendar cannot be used; see the recent log messages.'),
+        'invalid_settings' => $this->t("This item's lead time is out of range; see the recent log messages."),
         default => $this->t('No promise can be made (@reason).', ['@reason' => (string) $result->getReason()]),
       };
       return [

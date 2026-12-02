@@ -33,8 +33,10 @@ use Drupal\Core\StringTranslation\TranslatableMarkup;
  *
  * The render array's max-age ends at the first deadline, so the render and
  * dynamic page caches rebuild it then, and its drupalSettings name the last
- * deadline it knows, which PageCacheExpirySubscriber turns into the internal
- * page cache's expiry. Dates are formatted on the server with the policy's
+ * deadline it knows (or the end of a shorter max-age of what it was
+ * calculated from, as for a promise withheld while a subscriber fails),
+ * which PageCacheExpirySubscriber turns into the internal page cache's
+ * expiry. Dates are formatted on the server with the policy's
  * translatable formats, in the page's language.
  */
 class PromiseRenderer {
@@ -94,6 +96,10 @@ class PromiseRenderer {
   public function build(PromiseResult $result, string $label = '', bool $fresh = FALSE): array {
     $build = [];
     $cacheability = CacheableMetadata::createFromObject($result);
+    // How long what the result was calculated from stays true, apart from
+    // its deadlines: permanent, unless something such as a subscriber that
+    // failed for a moment says otherwise.
+    $lifetime = $cacheability->getCacheMaxAge();
     $now = $this->time->getCurrentTime();
     $timeline = $result->getTimeline()?->since(new \DateTimeImmutable('@' . $now));
     $policy = $result->policy;
@@ -103,8 +109,17 @@ class PromiseRenderer {
         // an instant long gone. Nothing true can be said until it is again.
         $cacheability->setCacheMaxAge(0);
       }
+      elseif ($lifetime > 0) {
+        // Withheld for a while: the internal page cache, which ignores
+        // max-age, must not keep the page without its promise for good.
+        $build['#attached'] = $this->expiry($now + $lifetime);
+      }
       $cacheability->applyTo($build);
       return $build;
+    }
+    $expires = $timeline->getExpiry()->getTimestamp();
+    if ($lifetime > 0) {
+      $expires = min($expires, $now + $lifetime);
     }
 
     $date_format = (string) $policy->getDisplaySetting('date_format');
@@ -119,18 +134,30 @@ class PromiseRenderer {
       '#attributes' => [
         'data-delivery-promise' => Json::encode($this->payload($timeline, $policy, $now, $fresh)),
       ],
-      '#attached' => [
-        'library' => [self::LIBRARY],
-        'drupalSettings' => [
-          'commerceDeliveryPromise' => [
-            'expires' => [$timeline->getExpiry()->getTimestamp()],
-          ],
-        ],
-      ],
+      '#attached' => ['library' => [self::LIBRARY]] + $this->expiry($expires),
     ];
-    $cacheability->setCacheMaxAge($fresh ? 0 : Cache::mergeMaxAges($cacheability->getCacheMaxAge(), max(1, $timeline->secondsUntilChange($now))));
+    // Core's cache backends keep an item through the second its max-age
+    // ends (they compare expire >= now), so it ends a second before the
+    // deadline: a page built at the deadline already gets the next promise.
+    // The timeline holds only deadlines after now, so this is never below 0.
+    $cacheability->setCacheMaxAge($fresh ? 0 : Cache::mergeMaxAges($cacheability->getCacheMaxAge(), $timeline->secondsUntilChange($now) - 1));
     $cacheability->applyTo($build);
     return $build;
+  }
+
+  /**
+   * Returns the attachment that tells the page cache when a promise expires.
+   *
+   * PageCacheExpirySubscriber expires the page at the earliest of these.
+   * The instant is keyed by a string: Drupal merges drupalSettings with
+   * their integer keys kept, so with a list the second promise on a page
+   * would replace the first one's instant instead of adding its own.
+   *
+   * @return array<string, array<string, array<string, array<string, int>>>>
+   *   The #attached array.
+   */
+  protected function expiry(int $timestamp): array {
+    return ['drupalSettings' => ['commerceDeliveryPromise' => ['expires' => ['t' . $timestamp => $timestamp]]]];
   }
 
   /**

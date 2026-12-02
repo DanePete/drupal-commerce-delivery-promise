@@ -330,6 +330,90 @@ final class CalculatorScenariosTest extends DeliveryPromiseKernelTestBase {
   }
 
   /**
+   * A parcel promised no days in transit still arrives on a carrier's day.
+   *
+   * A warehouse that ships on Saturday mornings, with a courier that
+   * delivers on weekdays: "0 to 1 days in transit" from a Saturday is
+   * Monday, never the Saturday the courier does not deliver on.
+   */
+  public function testSameDayTransitOnCarrierDays(): void {
+    $this->createCalendar('saturdays', 'America/Chicago', 'us_federal', [6 => '09:00-13:00']);
+    $couriers = $this->createCalendar('couriers', 'America/Chicago');
+    $this->addDay($couriers, '2026-12-09');
+    $this->loadPolicy()
+      ->set('calendar', 'saturdays')
+      ->set('transit', ['calendar' => 'couriers', 'min' => 0, 'max' => 1])
+      ->save();
+    $variation = $this->createVariation('ACME-TEE', [$this->store]);
+    $this->assertSame('Fri 2026-12-04 14:00 > ship 2026-12-04, arrive 2026-12-04/2026-12-07', $this->describe($this->calculator()->forPurchasable($variation, $this->store, '1', $this->at('2026-12-04 10:00')), 1)[0]);
+    $this->assertSame('Sat 2026-12-05 13:00 > ship 2026-12-05, arrive 2026-12-07/2026-12-07', $this->describe($this->calculator()->forPurchasable($variation, $this->store, '1', $this->at('2026-12-05 10:00')), 1)[0]);
+    // A day the warehouse works and the courier does not.
+    $this->assertSame('Wed 2026-12-09 14:00 > ship 2026-12-09, arrive 2026-12-10/2026-12-10', $this->describe($this->calculator()->forPurchasable($variation, $this->store, '1', $this->at('2026-12-09 10:00')), 1)[0]);
+  }
+
+  /**
+   * Settings out of range withhold the promise; they never break the page.
+   *
+   * Configuration from a deploy or a hand edit, and field values from an
+   * import, are saved without validation. The status report lists an
+   * invalid policy, and the product page is still served.
+   */
+  public function testInvalidSettings(): void {
+    $logger = new CollectingLogger();
+    \Drupal::service('logger.factory')->addLogger($logger);
+    $this->installLeadTimeTrait();
+    $monday = $this->at('2026-11-30 10:00');
+    $tee = $this->createVariation('ACME-TEE', [$this->store]);
+
+    // A lead time far past what the field allows, from an import.
+    $saddle = $this->createVariation('ACME-SADDLE', [$this->store], [LeadTime::LEAD_FIELD => 5000]);
+    $result = $this->calculator()->forPurchasable($saddle, $this->store, '1', $monday);
+    $this->assertFalse($result->hasPromise());
+    $this->assertSame(PromiseResult::REASON_SETTINGS, $result->getReason());
+    $this->assertContains('commerce_product_variation:' . $saddle->id(), $result->getCacheTags(), 'Correcting the lead time refreshes the page.');
+    $this->assertTrue($this->calculator()->forPurchasable($tee, $this->store, '1', $monday)->hasPromise());
+
+    // Policy settings the form would not have saved, one at a time.
+    $saved = \Drupal::service('config.storage')->read($this->policyConfigName('acme'));
+    $this->assertIsArray($saved);
+    $broken = [
+      ['cutoff' => '2pm'],
+      ['transit' => ['calendar' => NULL, 'min' => 5, 'max' => 2]],
+      ['handling_days' => 9999],
+    ];
+    foreach ($broken as $values) {
+      $this->writePolicyConfig($values + $saved);
+      $result = $this->calculator()->forPurchasable($tee, $this->store, '1', $monday);
+      $this->assertFalse($result->hasPromise());
+      $this->assertSame(PromiseResult::REASON_SETTINGS, $result->getReason());
+      $this->assertContains('config:commerce_delivery_promise.policy.acme', $result->getCacheTags(), 'Correcting the policy refreshes the page.');
+    }
+
+    $messages = $logger->messages['commerce_delivery_promise'] ?? [];
+    $this->assertCount(4, $messages, 'Each problem is logged once.');
+    $this->assertStringContainsString('The lead time must be between 0 and 2600 business days, not 5000.', $messages[0]);
+    $this->assertStringContainsString('"2pm" is not a time between 00:00 and 24:00.', $messages[1]);
+
+    // Corrected, the policy promises again.
+    $this->writePolicyConfig($saved);
+    $this->assertTrue($this->calculator()->forPurchasable($tee, $this->store, '1', $monday)->hasPromise());
+  }
+
+  /**
+   * Writes a policy's configuration past validation, as a deploy can.
+   *
+   * @param array<string, mixed> $data
+   *   The whole configuration.
+   */
+  private function writePolicyConfig(array $data): void {
+    \Drupal::service('config.storage')->write($this->policyConfigName('acme'), $data);
+    $this->loadPolicy();
+    $calculator = $this->calculator();
+    assert($calculator instanceof DeliveryPromiseCalculator);
+    $calculator->resetPolicies();
+  }
+
+  /**
    * The horizon decides how many deadlines a timeline carries.
    */
   public function testHorizon(): void {

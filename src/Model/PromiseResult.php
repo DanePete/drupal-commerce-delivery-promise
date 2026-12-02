@@ -38,6 +38,15 @@ final class PromiseResult implements RefinableCacheableDependencyInterface {
   public const REASON_CALENDAR = 'calendar_error';
 
   /**
+   * The policy's settings or the item's lead time are out of range.
+   *
+   * Only values saved without validation can be: configuration from a
+   * deploy or a hand edit, or a field value from an import. It is logged,
+   * and the status report lists an invalid policy.
+   */
+  public const REASON_SETTINGS = 'invalid_settings';
+
+  /**
    * An event subscriber threw while the promise was shown; it is logged.
    */
   public const REASON_SUBSCRIBER = 'subscriber_error';
@@ -139,10 +148,16 @@ final class PromiseResult implements RefinableCacheableDependencyInterface {
 
   /**
    * Returns whether the parts' current promises differ from one another.
+   *
+   * Parts the policy leaves out, such as a gift card, are not compared: the
+   * whole is promised without them.
    */
   public function partsDiffer(): bool {
     $first = NULL;
     foreach ($this->children as $child) {
+      if ($child->getReason() === self::REASON_EXCLUDED) {
+        continue;
+      }
       $segment = $child->getTimeline()?->current();
       if ($segment === NULL) {
         return TRUE;
