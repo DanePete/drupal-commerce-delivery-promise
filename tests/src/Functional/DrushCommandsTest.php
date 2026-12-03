@@ -113,6 +113,24 @@ final class DrushCommandsTest extends DeliveryPromiseBrowserTestBase {
   }
 
   /**
+   * The default range is in the store's days, not UTC's.
+   *
+   * At 20:00 in Chicago it is already the next day in UTC; an order placed
+   * on the first day of the store's 30 is still in the default range.
+   */
+  public function testAuditDefaultRangeInStoreTime(): void {
+    $this->createPolicy();
+    OrderType::load('default')?->setWorkflowId('order_fulfillment')->save();
+    $order = $this->placeOrder('ACME-CAP', '2026-11-02 10:00');
+
+    $this->freeze('2026-12-02 20:00');
+    $this->drush('delivery-promise:audit', [], ['format' => 'json']);
+    $rows = json_decode($this->getOutput(), TRUE);
+    $this->assertSame([(string) $order->getOrderNumber()], array_column($rows, 'order'));
+    $this->assertStringContainsString('2026-11-02 to 2026-12-02:', $this->getErrorOutput());
+  }
+
+  /**
    * An order completed by being placed has no record of when it shipped.
    *
    * Commerce's default workflow goes from draft straight to completed, so the

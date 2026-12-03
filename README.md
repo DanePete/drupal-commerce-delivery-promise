@@ -171,13 +171,14 @@ drush delivery-promise:order 42
 drush delivery-promise:audit --from=2026-11-01 --to=2026-11-30
 ```
 
-`explain` lists the next deadlines for a variation (by ID or SKU) and what
-an order before each gets, with the inputs that decided it. `order` shows
-what an order was promised. `audit` compares promised ship dates with when
-shipments actually shipped (or orders were completed) and lists the late and
-overdue ones, counting calendar days (a Friday promise shipped on Monday is
-three days late); add `--all` for every order and `--format=json` for
-scripts. Canceled orders and shipments are left out. Commerce's *Default*
+`explain` lists the next deadlines for a variation (by ID or SKU) and what an
+order before each gets, with the inputs that decided it. `order` shows what an
+order was promised. `audit` compares promised ship dates with when shipments
+actually shipped (or orders were completed) and lists the late and overdue
+ones, counting calendar days (a Friday promise shipped on Monday is three days
+late); add `--all` for every order and `--format=json` for scripts. Without
+`--from` and `--to` it covers the last 30 days, counted in the default store's
+time zone. Canceled orders and shipments are left out. Commerce's *Default*
 order workflow completes an order the moment it is placed, so its completed
 time says nothing about shipping: without Commerce Shipping, those orders are
 listed as having no shipping record. Use the *Fulfillment* workflow, or

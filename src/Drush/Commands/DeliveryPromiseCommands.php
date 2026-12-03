@@ -13,6 +13,7 @@ use Drupal\commerce_delivery_promise\Plugin\Field\FieldType\DeliveryPromiseItem;
 use Drupal\commerce_delivery_promise\StoredPromises;
 use Drupal\commerce_order\Entity\OrderInterface;
 use Drupal\commerce_store\Entity\StoreInterface;
+use Drupal\commerce_store\StoreStorageInterface;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drush\Attributes as CLI;
@@ -174,8 +175,8 @@ final class DeliveryPromiseCommands extends DrushCommands {
    *   The command options.
    */
   #[CLI\Command(name: 'delivery-promise:audit', aliases: ['dp-audit'])]
-  #[CLI\Option(name: 'from', description: 'The first placed date to include, YYYY-MM-DD; defaults to 30 days ago.')]
-  #[CLI\Option(name: 'to', description: 'The last placed date to include, YYYY-MM-DD; defaults to today.')]
+  #[CLI\Option(name: 'from', description: 'The first placed date to include, YYYY-MM-DD; defaults to 30 days ago in the default store\'s time zone.')]
+  #[CLI\Option(name: 'to', description: 'The last placed date to include, YYYY-MM-DD; defaults to today in the default store\'s time zone.')]
   #[CLI\Option(name: 'all', description: 'List every order, not only those shipped late or overdue.')]
   #[CLI\FieldLabels(labels: [
     'order' => 'Order',
@@ -188,7 +189,12 @@ final class DeliveryPromiseCommands extends DrushCommands {
   ])]
   #[CLI\Usage(name: 'drush delivery-promise:audit --from=2026-11-01 --to=2026-11-30', description: 'Late and overdue shipments of November\'s orders, with totals.')]
   public function audit(array $options = ['from' => NULL, 'to' => NULL, 'all' => FALSE, 'format' => 'table']): RowsOfFields {
-    $today = CalendarDate::fromDateTime($this->now());
+    // The default range is in the default store's days, as each order's
+    // dates are in its store's, so that late evening is still today.
+    $store_storage = $this->entityTypeManager->getStorage('commerce_store');
+    assert($store_storage instanceof StoreStorageInterface);
+    $store = $store_storage->loadDefault();
+    $today = CalendarDate::fromDateTime($this->now(), $store !== NULL ? $this->calculator->storeTimezone($store) : new \DateTimeZone('UTC'));
     $from = $this->date($options['from'] ?? NULL) ?? $today->addDays(-30);
     $to = $this->date($options['to'] ?? NULL) ?? $today;
     $storage = $this->entityTypeManager->getStorage('commerce_order');
