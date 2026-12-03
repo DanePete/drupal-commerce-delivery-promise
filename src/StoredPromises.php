@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\commerce_delivery_promise;
 
+use Drupal\commerce_delivery_promise\Model\PromiseResult;
+use Drupal\commerce_delivery_promise\Model\PromiseSegment;
 use Drupal\commerce_delivery_promise\Plugin\Field\FieldType\DeliveryPromiseItem;
 use Drupal\commerce_order\Entity\OrderInterface;
 
@@ -21,6 +23,58 @@ final class StoredPromises {
    * The order's base field that holds the promises.
    */
   public const FIELD_NAME = 'delivery_promise';
+
+  /**
+   * The order data key that holds the promise checkout last showed.
+   *
+   * Set when the customer completes the step with the delivery promise
+   * pane, and removed when the order is placed.
+   */
+  public const SHOWN_KEY = 'commerce_delivery_promise_shown';
+
+  /**
+   * Describes what a segment promises in one string, for comparison.
+   *
+   * @return string
+   *   The ship date, delivery window and backorder flag, or an empty string
+   *   when there is no promise.
+   */
+  public static function signature(?PromiseSegment $segment): string {
+    if ($segment === NULL) {
+      return '';
+    }
+    return implode('|', [
+      $segment->shipDate->toString(),
+      $segment->deliveryEarliest?->toString() ?? '',
+      $segment->deliveryLatest?->toString() ?? '',
+      $segment->backordered ? '1' : '0',
+    ]);
+  }
+
+  /**
+   * Describes what a result and its parts promise, for comparison.
+   *
+   * Checkout lists the parts (shipments or items) beside the whole when
+   * their promises differ, so a cutoff that changes one part and not the
+   * whole changes what the customer was shown.
+   *
+   * @return string
+   *   The whole's signature, then each part's, or an empty string when
+   *   nothing is promised.
+   */
+  public static function resultSignature(PromiseResult $result): string {
+    $whole = self::signature($result->getTimeline()?->current());
+    $parts = [];
+    foreach ($result->getChildren() as $key => $child) {
+      if ($child->getReason() !== PromiseResult::REASON_EXCLUDED) {
+        $parts[] = $key . '=' . self::signature($child->getTimeline()?->current());
+      }
+    }
+    if ($whole === '' && !array_filter($parts, static fn (string $part): bool => !str_ends_with($part, '='))) {
+      return '';
+    }
+    return implode(';', array_merge([$whole], $parts));
+  }
 
   /**
    * Returns the order-wide promise, or NULL when none was stored.

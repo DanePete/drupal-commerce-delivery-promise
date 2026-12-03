@@ -10,6 +10,7 @@ use Drupal\commerce_checkout\Plugin\Commerce\CheckoutPane\CheckoutPaneBase;
 use Drupal\commerce_delivery_promise\DeliveryPromiseCalculatorInterface;
 use Drupal\commerce_delivery_promise\Render\PromiseRenderer;
 use Drupal\commerce_delivery_promise\Model\PromiseResult;
+use Drupal\commerce_delivery_promise\StoredPromises;
 use Drupal\Component\Utility\NestedArray;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Routing\RouteMatchInterface;
@@ -214,23 +215,41 @@ class DeliveryPromisePane extends CheckoutPaneBase {
   }
 
   /**
+   * {@inheritdoc}
+   *
+   * Remembers the promise the customer accepted. The order may be placed in
+   * a later request (the payment step, or an offsite gateway's return), after
+   * a cutoff has passed; OrderPlacementSubscriber then tells the customer
+   * that the promise stored with the order is not this one.
+   *
+   * @param array<mixed> $pane_form
+   *   The pane form.
+   * @param \Drupal\Core\Form\FormStateInterface $form_state
+   *   The form state.
+   * @param array<mixed> $complete_form
+   *   The complete form.
+   */
+  public function submitPaneForm(array &$pane_form, FormStateInterface $form_state, array &$complete_form): void {
+    $signature = $this->signature();
+    if ($signature === '') {
+      $this->order->unsetData(StoredPromises::SHOWN_KEY);
+      return;
+    }
+    $this->order->setData(StoredPromises::SHOWN_KEY, $signature);
+  }
+
+  /**
    * Describes the order's current promise in one string, for comparison.
    *
    * @return string
-   *   The ship date, delivery window and backorder flag, or an empty string
+   *   The ship date, delivery window and backorder flag of the order and,
+   *   when the pane lists them, of each of its parts, or an empty string
    *   when there is no promise.
    */
   protected function signature(): string {
-    $segment = $this->result()->getTimeline()?->current();
-    if ($segment === NULL) {
-      return '';
-    }
-    return implode('|', [
-      $segment->shipDate->toString(),
-      $segment->deliveryEarliest?->toString() ?? '',
-      $segment->deliveryLatest?->toString() ?? '',
-      $segment->backordered ? '1' : '0',
-    ]);
+    return $this->configuration['breakdown']
+      ? StoredPromises::resultSignature($this->result())
+      : StoredPromises::signature($this->result()->getTimeline()?->current());
   }
 
   /**

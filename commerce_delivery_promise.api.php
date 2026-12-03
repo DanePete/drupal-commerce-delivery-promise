@@ -86,7 +86,10 @@ declare(strict_types=1);
  * Whatever a subscriber reads must be added as a cacheable dependency of the
  * event. If it varies by customer, add the matching cache context, and do
  * not vary for anonymous visitors on sites using Drupal's internal page
- * cache, which ignores cache contexts. Commerce Stock's backorder check is a
+ * cache, which ignores cache contexts. An answer that holds only for a
+ * while gets that max-age; one that must not be cached at all (a live
+ * lookup that nothing invalidates) gets max-age 0, and anonymous pages that
+ * show it are then kept by no cache. Commerce Stock's backorder check is a
  * subscriber at priority 100, so one at the default priority sees and can
  * override it.
  *

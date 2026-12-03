@@ -23,6 +23,19 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 final class ShippingRatesSubscriber implements EventSubscriberInterface {
 
   /**
+   * Each rate's own description, before an estimate was added to it.
+   *
+   * A carrier plugin may hand back the rate objects it already returned
+   * (kept to spare its API), and Commerce asks for rates more than once per
+   * request; a rate may even be listed twice. The estimate replaces the one
+   * added before instead of being appended again. Weak, so rates are freed
+   * with the request that made them.
+   *
+   * @var \WeakMap<\Drupal\commerce_shipping\ShippingRate, string>
+   */
+  protected \WeakMap $descriptions;
+
+  /**
    * Constructs the subscriber.
    *
    * @param \Drupal\commerce_delivery_promise\DeliveryPromiseCalculatorInterface $calculator
@@ -33,7 +46,9 @@ final class ShippingRatesSubscriber implements EventSubscriberInterface {
   public function __construct(
     protected DeliveryPromiseCalculatorInterface $calculator,
     protected PromiseRenderer $renderer,
-  ) {}
+  ) {
+    $this->descriptions = new \WeakMap();
+  }
 
   /**
    * {@inheritdoc}
@@ -54,16 +69,23 @@ final class ShippingRatesSubscriber implements EventSubscriberInterface {
     $result = $this->calculator->forShipment($event->getShipment(), NULL, $event->getShippingMethod());
     $timeline = $result->getTimeline();
     $policy = $result->policy;
-    if ($timeline === NULL || $policy === NULL || !$policy->getDisplaySetting('rate_estimates')) {
-      return;
+    $estimate = NULL;
+    if ($timeline !== NULL && $policy !== NULL && $policy->getDisplaySetting('rate_estimates')) {
+      $segment = $timeline->current();
+      $format = (string) $policy->getDisplaySetting('date_format');
+      // Plain text: the rate widget escapes the description itself.
+      $estimate = $this->renderer->arrivalPlain($segment, $format)
+        ?? $this->renderer->shipPlain($segment->shipDate, $format);
     }
-    $segment = $timeline->current();
-    $format = (string) $policy->getDisplaySetting('date_format');
-    // Plain text: the rate widget escapes the description itself.
-    $estimate = $this->renderer->arrivalPlain($segment, $format)
-      ?? $this->renderer->shipPlain($segment->shipDate, $format);
     foreach ($rates as $rate) {
-      $description = trim($rate->getDescription());
+      if ($estimate === NULL) {
+        // No estimate now: one added to this rate before must not stay.
+        if (isset($this->descriptions[$rate])) {
+          $rate->setDescription($this->descriptions[$rate]);
+        }
+        continue;
+      }
+      $description = $this->descriptions[$rate] ??= trim($rate->getDescription());
       $rate->setDescription($description === '' ? $estimate : $description . ' ' . $estimate);
     }
     $event->setRates($rates);

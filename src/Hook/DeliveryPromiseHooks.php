@@ -215,9 +215,12 @@ class DeliveryPromiseHooks {
   #[Hook('commerce_product_variation_view')]
   public function variationView(array &$build, EntityInterface $entity, EntityViewDisplayInterface $display, string $view_mode): void {
     $component = $display->getComponent(self::COMPONENT);
-    // In the cart the whole cart's promise is shown instead; one line's
-    // promise for a quantity of one would contradict it.
-    if ($component === NULL || $view_mode === 'cart' || $entity->isNew()) {
+    // In the cart, and in checkout's order summary (view mode "summary",
+    // beside the checkout pane and on the completion page of an order
+    // already placed), the whole order's promise is shown instead; one line's
+    // promise for a quantity of one, counting down to a cutoff for a new
+    // order, would contradict it.
+    if ($component === NULL || in_array($view_mode, ['cart', 'summary'], TRUE) || $entity->isNew()) {
       return;
     }
     $build[self::COMPONENT] = [

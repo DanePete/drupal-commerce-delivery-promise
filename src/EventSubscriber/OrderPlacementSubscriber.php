@@ -10,9 +10,13 @@ use Drupal\commerce_delivery_promise\Model\PromiseContext;
 use Drupal\commerce_delivery_promise\Model\PromiseResult;
 use Drupal\commerce_delivery_promise\Model\PromiseSegment;
 use Drupal\commerce_delivery_promise\Plugin\Field\FieldType\DeliveryPromiseItem;
+use Drupal\commerce_delivery_promise\Render\PromiseRenderer;
 use Drupal\commerce_delivery_promise\StoredPromises;
 use Drupal\commerce_order\Entity\OrderInterface;
 use Drupal\Component\Datetime\TimeInterface;
+use Drupal\Core\Cache\CacheableMetadata;
+use Drupal\Core\Messenger\MessengerInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\state_machine\Event\WorkflowTransitionEvent;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -47,12 +51,18 @@ final class OrderPlacementSubscriber implements EventSubscriberInterface {
    *   Supplies the time when the order has no placed time.
    * @param \Psr\Log\LoggerInterface $logger
    *   Records orders placed without a promise.
+   * @param \Drupal\Core\Messenger\MessengerInterface $messenger
+   *   Tells the customer when the stored promise is not the one shown.
+   * @param \Drupal\commerce_delivery_promise\Render\PromiseRenderer $renderer
+   *   Formats the dates of that message.
    */
   public function __construct(
     protected DeliveryPromiseCalculatorInterface $calculator,
     protected TimeInterface $time,
     #[Autowire(service: 'logger.channel.commerce_delivery_promise')]
     protected LoggerInterface $logger,
+    protected MessengerInterface $messenger,
+    protected PromiseRenderer $renderer,
   ) {}
 
   /**
@@ -73,6 +83,9 @@ final class OrderPlacementSubscriber implements EventSubscriberInterface {
       return;
     }
     $placed = $order->getPlacedTime() ?: $this->time->getRequestTime();
+    // What checkout last showed, if it did; only needed for this placement.
+    $shown = $order->getData(StoredPromises::SHOWN_KEY);
+    $order->unsetData(StoredPromises::SHOWN_KEY);
     if (StoredPromises::hasPromise($order)) {
       if (StoredPromises::placedTime($order) === (int) $placed) {
         // Its own, stored when it was first placed.
@@ -94,6 +107,9 @@ final class OrderPlacementSubscriber implements EventSubscriberInterface {
       ]);
       return;
     }
+    if (is_string($shown) && $shown !== '') {
+      $this->tellIfChanged($order, $result, $shown);
+    }
     if ($values === []) {
       if ($result->getReason() !== PromiseResult::REASON_NO_POLICY && $result->getReason() !== PromiseResult::REASON_EMPTY) {
         $this->logger->notice('Order @order was placed without a delivery promise: @reason.', [
@@ -104,6 +120,56 @@ final class OrderPlacementSubscriber implements EventSubscriberInterface {
       return;
     }
     $order->set(StoredPromises::FIELD_NAME, $values);
+  }
+
+  /**
+   * Tells the customer when the order is promised other than checkout said.
+   *
+   * Checkout checks the promise when the customer completes the step that
+   * shows it, but the order can be placed in a later request: the payment
+   * step, or an offsite gateway's return or notification. A cutoff can pass
+   * in between, or the last unit in stock can go to someone else. The
+   * stored promise is the one for the instant the order was placed, so the
+   * customer is told it changed, with the new dates, on the next page they
+   * see (the completion page).
+   */
+  protected function tellIfChanged(OrderInterface $order, PromiseResult $result, string $shown): void {
+    $segment = $result->getTimeline()?->current();
+    // Compared as checkout described it: with the parts when it listed them.
+    $now = str_contains($shown, ';') ? StoredPromises::resultSignature($result) : StoredPromises::signature($segment);
+    if ($now === $shown) {
+      return;
+    }
+    $this->logger->notice('Order @order was placed with another delivery promise than checkout showed: @shown, now @now.', [
+      '@order' => $order->id(),
+      '@shown' => $shown,
+      '@now' => $now ?: (string) $result->getReason(),
+    ]);
+    if ($segment !== NULL && str_starts_with($shown, StoredPromises::signature($segment) . ';')) {
+      // The order's promise stands; one of the parts listed beside it moved.
+      $this->messenger->addWarning(new TranslatableMarkup('The delivery estimate of some items changed while your order was being placed. The order as a whole is promised as it was shown.'));
+      return;
+    }
+    if ($segment === NULL) {
+      $this->messenger->addWarning(new TranslatableMarkup('The delivery estimate changed while your order was being placed, and no delivery date can be promised for it now.'));
+      return;
+    }
+    $format = $this->renderer->storedDateFormat($order, new CacheableMetadata());
+    $args = ['@ship' => $this->renderer->formatDate($segment->shipDate, $format)];
+    if ($segment->deliveryEarliest === NULL || $segment->deliveryLatest === NULL) {
+      $this->messenger->addWarning(new TranslatableMarkup('The delivery estimate changed while your order was being placed: it now ships on @ship.', $args));
+      return;
+    }
+    if ($segment->deliveryEarliest->equals($segment->deliveryLatest)) {
+      $this->messenger->addWarning(new TranslatableMarkup('The delivery estimate changed while your order was being placed: it now ships on @ship and arrives on @date.', $args + [
+        '@date' => $this->renderer->formatDate($segment->deliveryEarliest, $format),
+      ]));
+      return;
+    }
+    $this->messenger->addWarning(new TranslatableMarkup('The delivery estimate changed while your order was being placed: it now ships on @ship and arrives between @earliest and @latest.', $args + [
+      '@earliest' => $this->renderer->formatDate($segment->deliveryEarliest, $format),
+      '@latest' => $this->renderer->formatDate($segment->deliveryLatest, $format),
+    ]));
   }
 
   /**

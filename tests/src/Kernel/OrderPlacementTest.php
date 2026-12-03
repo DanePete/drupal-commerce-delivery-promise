@@ -65,6 +65,43 @@ final class OrderPlacementTest extends DeliveryPromiseKernelTestBase {
   }
 
   /**
+   * A customer whose order is promised other than checkout said is told.
+   *
+   * Checkout stores what it showed when the customer completes its step;
+   * the order is placed in a later request (a payment step, an offsite
+   * gateway's return). Northwind's noon cutoff decides the order until noon,
+   * Acme's 14:00 one only the tee's own promise after it.
+   */
+  public function testShownPromiseChanged(): void {
+    $tee = $this->createVariation('ACME-TEE', [$this->store]);
+    $lamp = $this->createVariation('NW-LAMP', [$this->store]);
+    $messenger = $this->container->get('messenger');
+    $cases = [
+      // Shown, placed, the warning.
+      ['2026-11-30 11:00', '2026-11-30 11:30', NULL],
+      [
+        '2026-11-30 11:00',
+        '2026-11-30 12:30',
+        'The delivery estimate changed while your order was being placed: it now ships on Tue 1 Dec 2026 and arrives between Thu 3 Dec 2026 and Mon 7 Dec 2026.',
+      ],
+      [
+        '2026-11-30 12:30',
+        '2026-11-30 14:30',
+        'The delivery estimate of some items changed while your order was being placed. The order as a whole is promised as it was shown.',
+      ],
+    ];
+    foreach ($cases as [$shown_at, $placed_at, $warning]) {
+      $messenger->deleteAll();
+      $cart = $this->createCart($this->store, [[$tee, '1'], [$lamp, '1']]);
+      $shown = StoredPromises::resultSignature($this->calculator()->forOrder($cart, $this->at($shown_at)));
+      $cart->setData(StoredPromises::SHOWN_KEY, $shown)->save();
+      $order = $this->place($cart, $placed_at);
+      $this->assertSame($warning === NULL ? [] : [$warning], array_map('strval', $messenger->messagesByType('warning')), $placed_at);
+      $this->assertNull($order->getData(StoredPromises::SHOWN_KEY));
+    }
+  }
+
+  /**
    * The order, each item and the cutoff it beat are stored at placement.
    */
   public function testStoredAtPlacement(): void {

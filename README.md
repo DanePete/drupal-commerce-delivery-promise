@@ -120,7 +120,9 @@ for more.
    *Backorder lead time* fields, in business days.
 5. Place the promise where you want it:
    - Product pages: the *Delivery promise* field of the product variation
-     display, shown by default.
+     display, shown by default. The cart and checkout's order summary show
+     the order's promise instead, so the field is left out of their
+     *Cart* and *Summary* view modes.
    - Checkout: the *Delivery promise* pane, on the review step by default.
    - Placed orders: the *Delivery promise* field of the order display, and
      of the shipment display with Commerce Shipping, both shown by default.
@@ -335,6 +337,10 @@ and the parts that have one are listed instead.
   whatever subscribers declare, so saving any of them refreshes every page
   that showed the promise. Commerce Stock's local storage invalidates a
   product when its stock changes.
+- A subscriber's shorter max-age is kept on anonymous pages too: the page
+  expires with it, and with a max-age of 0 (a live lookup that nothing
+  invalidates) the internal page cache does not keep the page and shared
+  caches get no lifetime for it.
 
 **Clock and caches.** What the countdown can and cannot know:
 
@@ -350,14 +356,20 @@ and the parts that have one are listed instead.
   corrects a slow or a fast clock both ways. The remaining error is the time
   the page took to arrive.
 - The checkout pane checks again on the server when the step is submitted:
-  if a cutoff passed while the customer read the page, the order is not
-  placed, the estimate is updated and they are told it changed. So a stalled
-  tab, a wrong clock or a script that did not run cannot place an order under
-  a promise that had stopped being true. The stored promise is always the
+  if a cutoff passed while the customer read the page (for the order, or for
+  a shipment or item listed beside it), the order is not placed, the
+  estimate is updated and they are told it changed. So a stalled tab, a
+  wrong clock or a script that did not run cannot place an order under a
+  promise that had stopped being true. The stored promise is always the
   server's, for the placed time.
+- With a payment step the order is placed in the next request, after the
+  review step. When the promise for the placed time is not the one the
+  review step showed (a cutoff passed in between, or the last unit in stock
+  went to someone else), the customer is told on the completion page, with
+  the new dates.
 - Offsite payments store the promise for the time the gateway returns or
   notifies, so a customer who paid at 13:58 and whose gateway called back
-  at 14:03 is promised the next day.
+  at 14:03 is promised the next day, and told so when they return.
 - Drupal's internal page cache ignores cache contexts. On a multi-store site
   that picks the store per anonymous visitor on one URL (a cookie or the
   visitor's country), visitors can be shown the first visitor's store's

@@ -203,6 +203,41 @@ final class ProductPageTest extends DeliveryPromiseBrowserTestBase {
   }
 
   /**
+   * A promise a subscriber says must not be cached is not page-cached.
+   *
+   * A live stock lookup answers with max-age 0: nothing invalidates it when
+   * the answer changes. The internal page cache ignores max-age, so without
+   * more the first visitor's answer would be served for the policy's whole
+   * horizon, or, when the promise was withheld, until something unrelated
+   * cleared the page.
+   */
+  public function testUncacheableInputs(): void {
+    $this->config('system.performance')->set('cache.page.max_age', 31536000)->save();
+    $this->createPolicy();
+    $url = $this->createVariation('ACME-TEE', [$this->store])->getProduct()?->toUrl();
+    $this->assertNotNull($url);
+    \Drupal::state()->set(WarehouseSubscriber::STATE, ['max_age' => 0]);
+    $this->drupalGet($url);
+    $this->assertSession()->elementTextEquals('css', '[data-delivery-promise-ship]', 'Order by 14:00 CST on Mon 30 Nov to ship the same day.');
+    $this->assertSame(0, $this->directive('Cache-Control', 'max-age'));
+
+    // The live answer changes, and nothing is invalidated.
+    \Drupal::state()->set(WarehouseSubscriber::STATE, ['max_age' => 0, 'warehouses' => ['ACME-' => ['handling' => 1]]]);
+    $this->drupalGet($url);
+    $this->assertNotSame('HIT', $this->getSession()->getResponseHeader('X-Drupal-Cache'));
+    $this->assertSession()->elementTextEquals('css', '[data-delivery-promise-ship]', 'Order by 14:00 CST on Mon 30 Nov to ship on Tue 1 Dec.');
+
+    // Withheld for now, with an answer that must not be cached either.
+    \Drupal::state()->set(WarehouseSubscriber::STATE, ['max_age' => 0, 'withhold' => ['ACME-TEE']]);
+    $this->drupalGet($url);
+    $this->assertSession()->elementNotExists('css', '[data-delivery-promise]');
+    \Drupal::state()->set(WarehouseSubscriber::STATE, ['max_age' => 0]);
+    $this->drupalGet($url);
+    $this->assertNotSame('HIT', $this->getSession()->getResponseHeader('X-Drupal-Cache'));
+    $this->assertSession()->elementTextEquals('css', '[data-delivery-promise-ship]', 'Order by 14:00 CST on Mon 30 Nov to ship the same day.');
+  }
+
+  /**
    * The promise follows saved changes to the calendar at once.
    */
   public function testCalendarChange(): void {

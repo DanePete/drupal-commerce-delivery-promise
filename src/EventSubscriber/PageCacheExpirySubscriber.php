@@ -6,8 +6,10 @@ namespace Drupal\commerce_delivery_promise\EventSubscriber;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\commerce_delivery_promise\StackMiddleware\SharedCacheLifetimeMiddleware;
+use Drupal\Core\PageCache\ResponsePolicy\KillSwitch;
 use Drupal\Core\Render\HtmlResponse;
 use Drupal\Core\Session\SessionConfigurationInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
@@ -39,10 +41,15 @@ final class PageCacheExpirySubscriber implements EventSubscriberInterface {
    *   Tells requests with a session apart.
    * @param \Drupal\Component\Datetime\TimeInterface $time
    *   Supplies the request time.
+   * @param \Drupal\Core\PageCache\ResponsePolicy\KillSwitch $killSwitch
+   *   Keeps the page cache from storing a page whose promise must not be
+   *   kept.
    */
   public function __construct(
     protected SessionConfigurationInterface $sessionConfiguration,
     protected TimeInterface $time,
+    #[Autowire(service: 'page_cache_kill_switch')]
+    protected KillSwitch $killSwitch,
   ) {}
 
   /**
@@ -73,6 +80,12 @@ final class PageCacheExpirySubscriber implements EventSubscriberInterface {
     $now = $this->time->getRequestTime();
     $earliest = min(array_map('intval', $expires));
     if ($earliest <= $now) {
+      // A promise that holds for this request only (a subscriber's max-age
+      // of 0) or no longer holds at all. The page cache would keep an
+      // Expires in the past for good, so it must not store the page, and
+      // shared caches get no lifetime either.
+      $this->killSwitch->trigger();
+      $response->headers->set(SharedCacheLifetimeMiddleware::HEADER, (string) $now);
       return;
     }
     $current = $response->getExpires();

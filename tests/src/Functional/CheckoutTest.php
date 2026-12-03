@@ -140,6 +140,36 @@ final class CheckoutTest extends DeliveryPromiseBrowserTestBase {
   }
 
   /**
+   * A cutoff that changes one item's promise, and not the order's, is caught.
+   *
+   * The lamp ships from a warehouse with a later cutoff and three days of
+   * handling, so it decides the order's promise; the tee's own promise,
+   * listed beside it, changes at 14:00 while the order's does not.
+   */
+  public function testItemPromiseChangesOnReviewStep(): void {
+    $this->createPolicy();
+    \Drupal::state()->set(WarehouseSubscriber::STATE, [
+      'warehouses' => ['NW-' => ['cutoff' => '16:00', 'handling' => 3]],
+    ]);
+    foreach ([$this->createVariation('ACME-TEE', [$this->store]), $this->createVariation('NW-LAMP', [$this->store])] as $variation) {
+      $this->drupalGet($this->productUrl($variation));
+      $this->submitForm([], 'Add to cart');
+    }
+    $this->drupalGet('cart');
+    $this->submitForm([], 'Checkout');
+    $this->submitForm([], 'Continue as Guest');
+    $this->submitOrderInformation();
+    $this->assertSession()->elementTextEquals('css', '[data-drupal-selector="edit-commerce-delivery-promise"] .delivery-promise--order [data-delivery-promise-ship]', 'Order by 16:00 CST on Mon 30 Nov to ship on Thu 3 Dec.');
+    $this->assertSession()->elementTextContains('css', '[data-drupal-selector="edit-commerce-delivery-promise"] .delivery-promise-summary__parts', 'Order by 14:00 CST on Mon 30 Nov to ship the same day.');
+
+    $this->freeze('2026-11-30 14:05');
+    $this->submitForm([], 'Complete checkout');
+    $this->assertSession()->pageTextContains('The delivery estimate changed while you were checking out');
+    $this->assertSame(0, \Drupal::entityTypeManager()->getStorage('commerce_order')->getQuery()->accessCheck(FALSE)->condition('state', 'draft', '<>')->count()->execute(), 'Nothing was placed.');
+    $this->assertSession()->elementTextContains('css', '[data-drupal-selector="edit-commerce-delivery-promise"] .delivery-promise-summary__parts', 'Order by 14:00 CST on Tue 1 Dec to ship the same day.');
+  }
+
+  /**
    * The promise is calculated on the step that shows it, not on the others.
    */
   public function testCalculatedOnlyOnItsOwnStep(): void {

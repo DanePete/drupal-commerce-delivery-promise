@@ -106,19 +106,25 @@ class PromiseRenderer {
     if ($timeline === NULL || $policy === NULL) {
       if ($result->getTimeline() !== NULL) {
         // Every deadline the result knows has passed: it was calculated for
-        // an instant long gone. Nothing true can be said until it is again.
+        // an instant long gone. Nothing true can be said until it is again,
+        // so no cache may keep the page as it is.
         $cacheability->setCacheMaxAge(0);
+        $build['#attached'] = $this->expiry($now);
       }
-      elseif ($lifetime > 0) {
-        // Withheld for a while: the internal page cache, which ignores
-        // max-age, must not keep the page without its promise for good.
+      elseif ($lifetime !== Cache::PERMANENT) {
+        // Withheld for a while, or for this request only: the internal page
+        // cache, which ignores max-age, must not keep the page without its
+        // promise for good. A max-age of 0 expires it at once, which
+        // PageCacheExpirySubscriber turns into "do not cache".
         $build['#attached'] = $this->expiry($now + $lifetime);
       }
       $cacheability->applyTo($build);
       return $build;
     }
     $expires = $timeline->getExpiry()->getTimestamp();
-    if ($lifetime > 0) {
+    if ($lifetime !== Cache::PERMANENT) {
+      // A subscriber's answer that holds for less, or (max-age 0, such as a
+      // live stock lookup) only for this request.
       $expires = min($expires, $now + $lifetime);
     }
 

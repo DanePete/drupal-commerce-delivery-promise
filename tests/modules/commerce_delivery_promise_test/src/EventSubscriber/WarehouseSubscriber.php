@@ -17,8 +17,9 @@ use Symfony\Component\EventDispatcher\EventSubscriberInterface;
  * Tests store, under the state key "commerce_delivery_promise_test.erp", a
  * map of SKU prefixes to warehouse settings (calendar, timezone, cutoff,
  * handling, backordered), a list of SKUs whose promise the ERP withholds,
- * and a flag that makes it throw, as a real ERP client can. This is
- * the per-warehouse logic the inputs event exists for.
+ * a max-age for answers that must not be cached (a live stock lookup), and
+ * a flag that makes it throw, as a real ERP client can. This is the
+ * per-warehouse logic the inputs event exists for.
  */
 final class WarehouseSubscriber implements EventSubscriberInterface {
 
@@ -80,6 +81,9 @@ final class WarehouseSubscriber implements EventSubscriberInterface {
       return;
     }
     $event->addCacheTags([self::TAG]);
+    if (isset($erp['max_age'])) {
+      $event->mergeCacheMaxAge((int) $erp['max_age']);
+    }
     if (!empty($erp['fail'])) {
       throw new \RuntimeException('The made-up ERP is down.');
     }

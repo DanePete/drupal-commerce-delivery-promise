@@ -14,7 +14,11 @@ use Drupal\commerce_shipping\Entity\Shipment;
 use Drupal\commerce_shipping\Entity\ShipmentInterface;
 use Drupal\commerce_shipping\Entity\ShippingMethod;
 use Drupal\commerce_shipping\Entity\ShippingMethodInterface;
+use Drupal\commerce_shipping\Event\ShippingEvents;
+use Drupal\commerce_shipping\Event\ShippingRatesEvent;
 use Drupal\commerce_shipping\ShipmentItem;
+use Drupal\commerce_shipping\ShippingRate;
+use Drupal\commerce_shipping\ShippingService;
 use Drupal\physical\Weight;
 use Drupal\profile\Entity\Profile;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -190,6 +194,45 @@ final class ShippingIntegrationTest extends ShippingPromiseKernelTestBase {
     foreach ($this->container->get('commerce_shipping.shipment_manager')->calculateRates($shipment) as $rate) {
       $this->assertSame('', $rate->getDescription());
     }
+  }
+
+  /**
+   * A rate seen more than once carries the estimate once.
+   *
+   * A carrier plugin that keeps the rates it fetched, to spare its API,
+   * hands the same objects back each time Commerce Shipping asks, and a
+   * checkout request asks more than once (the form, its validation, AJAX).
+   * A plugin may also list one rate object twice.
+   */
+  public function testRateEstimateOnce(): void {
+    $this->freezeClock($this->at('2026-11-30 10:00')->getTimestamp());
+    $order = $this->createShippedCart([[$this->ground, 'ACME-TEE']]);
+    $shipment = $order->get('shipments')->entity;
+    $this->assertInstanceOf(ShipmentInterface::class, $shipment);
+    $rate = new ShippingRate([
+      'shipping_method_id' => $this->ground->id(),
+      'service' => new ShippingService('default', 'Ground'),
+      'amount' => new Price('5', 'USD'),
+      'description' => 'Signature required.',
+    ]);
+    $dispatcher = $this->container->get('event_dispatcher');
+    foreach ([[$rate], [$rate], [$rate, $rate]] as $rates) {
+      $dispatcher->dispatch(new ShippingRatesEvent($rates, $this->ground, $shipment), ShippingEvents::SHIPPING_RATES);
+      $this->assertSame('Signature required. Arrives Thu 3 Dec – Mon 7 Dec.', $rate->getDescription());
+    }
+
+    // A new estimate replaces the old one rather than being added to it.
+    $this->freezeClock($this->at('2026-11-30 15:00')->getTimestamp());
+    $dispatcher->dispatch(new ShippingRatesEvent([$rate], $this->ground, $shipment), ShippingEvents::SHIPPING_RATES);
+    $this->assertSame('Signature required. Arrives Fri 4 Dec – Tue 8 Dec.', $rate->getDescription());
+
+    // Estimates switched off: the plugin's own description is left.
+    $policy = $this->loadPolicy();
+    $display = $policy->get('display');
+    $display['rate_estimates'] = FALSE;
+    $policy->set('display', $display)->save();
+    $dispatcher->dispatch(new ShippingRatesEvent([$rate], $this->ground, $shipment), ShippingEvents::SHIPPING_RATES);
+    $this->assertSame('Signature required.', $rate->getDescription());
   }
 
   /**
